@@ -25,15 +25,23 @@ public sealed class InstallRunner(DeploymentApiClient api)
             StartedAtUtc = DateTimeOffset.UtcNow,
         };
 
-        // Defer if the user has a blocking application open (don't update it live).
+        // Blocking application open? Defer normally; on Force, terminate it (and
+        // restart it after a successful install).
+        List<string> restartPaths = new();
         string? blocker = FindRunningBlocker(task.BlockingProcesses);
         if (blocker is not null)
         {
-            result.Status = InstallResultStatus.Deferred;
-            result.Message = $"Verschoben: Anwendung '{blocker}' ist geöffnet.";
-            result.FinishedAtUtc = DateTimeOffset.UtcNow;
-            AgentLog.Info($"{task.PackageName} {task.Version}: verschoben – '{blocker}' läuft.");
-            return result;
+            if (!task.Force)
+            {
+                result.Status = InstallResultStatus.Deferred;
+                result.Message = $"Verschoben: Anwendung '{blocker}' ist geöffnet.";
+                result.FinishedAtUtc = DateTimeOffset.UtcNow;
+                AgentLog.Info($"{task.PackageName} {task.Version}: verschoben – '{blocker}' läuft.");
+                return result;
+            }
+
+            restartPaths = KillBlockers(task.BlockingProcesses);
+            AgentLog.Info($"{task.PackageName} {task.Version}: Force – '{blocker}' beendet, wird nach der Installation neu gestartet.");
         }
 
         string workDir = Path.Combine(AgentPaths.WorkDir, $"{task.PackageId}_{Guid.NewGuid():N}");
@@ -74,6 +82,18 @@ public sealed class InstallRunner(DeploymentApiClient api)
 
             AgentLog.Write(result.Status == InstallResultStatus.Success ? "INFO" : "ERROR",
                 $"{task.PackageName} {task.Version}: Exitcode {exitCode} -> {result.Status}");
+
+            // Restart apps we terminated for a forced install, in the user's session.
+            if (result.Status == InstallResultStatus.Success && restartPaths.Count > 0)
+            {
+                foreach (string exe in restartPaths)
+                {
+                    if (ProcessLauncher.StartInActiveSession(exe))
+                        AgentLog.Info($"Neu gestartet: {exe}");
+                    else
+                        AgentLog.Warn($"Konnte nicht neu starten: {exe}");
+                }
+            }
         }
         catch (OperationCanceledException)
         {
@@ -164,6 +184,42 @@ public sealed class InstallRunner(DeploymentApiClient api)
             catch { /* ignore and continue */ }
         }
         return null;
+    }
+
+    /// <summary>Terminate blocking processes; returns the executable paths (to restart later).</summary>
+    private static List<string> KillBlockers(string? blockingProcesses)
+    {
+        var paths = new List<string>();
+        if (string.IsNullOrWhiteSpace(blockingProcesses)) return paths;
+
+        foreach (string raw in blockingProcesses.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string name = raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? raw[..^4] : raw;
+            foreach (System.Diagnostics.Process p in System.Diagnostics.Process.GetProcessesByName(name))
+            {
+                try
+                {
+                    try
+                    {
+                        string? file = p.MainModule?.FileName;
+                        if (!string.IsNullOrEmpty(file) && !paths.Contains(file)) paths.Add(file);
+                    }
+                    catch { /* MainModule may be inaccessible */ }
+
+                    p.Kill(entireProcessTree: true);
+                    p.WaitForExit(10_000);
+                }
+                catch (Exception ex)
+                {
+                    AgentLog.Warn($"Beenden von {name} fehlgeschlagen: {ex.Message}");
+                }
+                finally
+                {
+                    p.Dispose();
+                }
+            }
+        }
+        return paths;
     }
 
     private static bool IsSuccess(string successExitCodes, int exitCode)

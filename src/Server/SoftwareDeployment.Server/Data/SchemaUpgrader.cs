@@ -27,6 +27,7 @@ public static class SchemaUpgrader
         ("Settings", "AgentUpdatePayloadName", "TEXT"),
         ("Settings", "AgentUpdateSha256", "TEXT"),
         ("Settings", "AgentUpdateSize", "INTEGER NOT NULL DEFAULT 0"),
+        ("ClientPackageStates", "ForceRequestedAtUtc", "TEXT"),
     };
 
     public static async Task EnsureAsync(DeploymentDbContext db, ILogger logger)

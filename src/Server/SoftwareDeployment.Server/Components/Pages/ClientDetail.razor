@@ -1,4 +1,5 @@
 @page "/clients/{Id:guid}"
+@rendermode InteractiveServer
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
 
 @if (_client is null)
@@ -34,7 +35,7 @@ else
         else
         {
             <table>
-                <thead><tr><th>Paket</th><th>Installierte Version</th><th>Status</th><th>Aktualisiert</th></tr></thead>
+                <thead><tr><th>Paket</th><th>Installierte Version</th><th>Status</th><th>Aktualisiert</th><th></th></tr></thead>
                 <tbody>
                     @foreach (var s in _states)
                     {
@@ -43,10 +44,54 @@ else
                             <td class="mono">@(string.IsNullOrEmpty(s.Version) ? "—" : s.Version)</td>
                             <td>@StatusBadge.Render(s.Status)</td>
                             <td class="mono">@Fmt.Local(s.UpdatedUtc, "dd.MM.yy HH:mm")</td>
+                            <td>
+                                @if (s.ForceRequested)
+                                {
+                                    <span class="badge badge-running">Force angefordert</span>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-danger" @onclick="() => Force(s.PackageId)">Force</button>
+                                }
+                            </td>
                         </tr>
                     }
                 </tbody>
             </table>
+        }
+        <p class="muted" style="font-size:.85rem;margin-top:.5rem;">
+            „Force" liefert das Paket beim nächsten Poll sofort aus (unabhängig von Version/Intervall);
+            ist eine blockierende Anwendung offen, wird sie beendet, installiert und danach neu gestartet.
+        </p>
+    </div>
+
+    <div class="card">
+        <h2>Paket forcieren</h2>
+        @if (_forcable.Count == 0)
+        {
+            <div class="table-empty">Keine aktiven Pakete mit aktueller Version vorhanden.</div>
+        }
+        else
+        {
+            <div class="field-row">
+                <div class="field">
+                    <label>Paket</label>
+                    <select @bind="_forcePackageId">
+                        <option value="0">— wählen —</option>
+                        @foreach (var p in _forcable)
+                        {
+                            <option value="@p.Id">@p.Name (@p.Version)</option>
+                        }
+                    </select>
+                </div>
+                <div class="field" style="max-width:160px; display:flex; align-items:flex-end;">
+                    <button class="btn btn-danger" @onclick="ForceSelected">Jetzt forcieren</button>
+                </div>
+            </div>
+        }
+        @if (_forceMsg is not null)
+        {
+            <div class="alert alert-success">@_forceMsg</div>
         }
     </div>
 
@@ -87,10 +132,16 @@ else
     private ClientEntity? _client;
     private List<StateRow> _states = new();
     private List<InstallLogEntity> _logs = new();
+    private List<PackageRow> _forcable = new();
+    private int _forcePackageId;
+    private string? _forceMsg;
 
-    private sealed record StateRow(string Name, string Version, InstallResultStatus Status, DateTime UpdatedUtc);
+    private sealed record StateRow(int PackageId, string Name, string Version, InstallResultStatus Status, DateTime UpdatedUtc, bool ForceRequested);
+    private sealed record PackageRow(int Id, string Name, string Version);
 
-    protected override async Task OnParametersSetAsync()
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
     {
         await using var db = await DbFactory.CreateDbContextAsync();
         _client = await db.Clients.FirstOrDefaultAsync(c => c.Id == Id);
@@ -105,9 +156,38 @@ else
         var states = await db.ClientPackageStates
             .Where(s => s.ClientId == Id)
             .Join(db.Packages, s => s.PackageId, p => p.Id,
-                  (s, p) => new StateRow(p.Name, s.InstalledVersion, s.Status, s.UpdatedAtUtc))
+                  (s, p) => new StateRow(p.Id, p.Name, s.InstalledVersion, s.Status, s.UpdatedAtUtc, s.ForceRequestedAtUtc != null))
             .ToListAsync();
         _states = states.OrderBy(r => r.Name).ToList();
+
+        var forcable = await db.PackageVersions
+            .Where(v => v.IsCurrent && v.Package.IsEnabled)
+            .Select(v => new PackageRow(v.PackageId, v.Package.Name, v.Version))
+            .ToListAsync();
+        _forcable = forcable.OrderBy(p => p.Name).ToList();
+    }
+
+    private async Task Force(int packageId)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var state = await db.ClientPackageStates
+            .FirstOrDefaultAsync(s => s.ClientId == Id && s.PackageId == packageId);
+        if (state is null)
+        {
+            state = new ClientPackageStateEntity { ClientId = Id, PackageId = packageId, InstalledVersion = "" };
+            db.ClientPackageStates.Add(state);
+        }
+        state.ForceRequestedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        _forceMsg = "Force angefordert – wird beim nächsten Poll ausgeführt.";
+        await LoadAsync();
+    }
+
+    private async Task ForceSelected()
+    {
+        if (_forcePackageId <= 0) { _forceMsg = "Bitte ein Paket wählen."; return; }
+        await Force(_forcePackageId);
+        _forcePackageId = 0;
     }
 
     private static string Truncate(string? s)

@@ -111,6 +111,9 @@ public sealed class ClientPackageStateEntity
     public string InstalledVersion { get; set; } = string.Empty;
     public InstallResultStatus Status { get; set; }
     public DateTime UpdatedAtUtc { get; set; }
+
+    /// <summary>Set when an admin forced this package; cleared when the client reports back.</summary>
+    public DateTime? ForceRequestedAtUtc { get; set; }
 }
 
 /// <summary>Historical log line for one install attempt.</summary>
