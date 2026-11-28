@@ -45,6 +45,34 @@ public sealed class SettingsService(
         branding.OrganizationName = s.OrganizationName; // reflect immediately in the UI
     }
 
+    // ---- agent self-update ----------------------------------------------
+
+    /// <summary>Store new agent update metadata; returns the previous payload name (for cleanup).</summary>
+    public async Task<string?> SaveAgentUpdateAsync(
+        string version, string payloadName, string sha256, long size, CancellationToken ct = default)
+    {
+        await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
+        SettingsEntity s = await EnsureAsync(db, ct);
+        string? previous = s.AgentUpdatePayloadName;
+
+        s.AgentUpdateVersion = version.Trim();
+        s.AgentUpdatePayloadName = payloadName;
+        s.AgentUpdateSha256 = sha256;
+        s.AgentUpdateSize = size;
+        s.AgentUpdateEnabled = true;
+        await db.SaveChangesAsync(ct);
+
+        return previous == payloadName ? null : previous;
+    }
+
+    public async Task SetAgentUpdateEnabledAsync(bool enabled, CancellationToken ct = default)
+    {
+        await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
+        SettingsEntity s = await EnsureAsync(db, ct);
+        s.AgentUpdateEnabled = enabled;
+        await db.SaveChangesAsync(ct);
+    }
+
     // ---- admin password --------------------------------------------------
 
     public async Task<bool> HasAdminPasswordAsync(CancellationToken ct = default)

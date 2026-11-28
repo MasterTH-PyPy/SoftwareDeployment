@@ -4,6 +4,8 @@
 @inject SettingsService SettingsSvc
 @inject IDirectoryService Ad
 @inject IJSRuntime JS
+@inject PackageStorage Storage
+@inject Microsoft.Extensions.Options.IOptions<ServerOptions> Options
 
 <h1>Einstellungen</h1>
 
@@ -65,6 +67,50 @@
     <div class="actions" style="margin-top:.5rem;">
         <button class="btn" @onclick="InsertCssTemplate">Vorlage einfügen</button>
         <button class="btn btn-primary" @onclick="SaveCss">CSS speichern</button>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Agent-Update</h2>
+    <p class="muted">
+        Neue Agent-Version zentral verteilen – die Clients aktualisieren sich beim nächsten Poll selbst
+        (kein Anfassen der Rechner nötig). Lade ein ZIP der veröffentlichten Agent-Dateien hoch und gib
+        die Zielversion an (muss der Assembly-Version des neuen Builds entsprechen, z. B. 0.2.0.0).
+    </p>
+    @if (!string.IsNullOrEmpty(_agentCurrentVersion))
+    {
+        <div class="field"><label>Aktuell bereitgestellt</label>
+            <div class="mono">Version @_agentCurrentVersion — @(_agentUpdateEnabled ? "aktiv" : "deaktiviert")</div>
+        </div>
+    }
+    <div class="field-row">
+        <div class="field">
+            <label>Zielversion</label>
+            <input type="text" @bind="_agentVersion" placeholder="0.2.0.0" />
+        </div>
+        <div class="field">
+            <label>Agent-ZIP</label>
+            <InputFile OnChange="OnAgentFileSelected" />
+            @if (_agentFile is not null)
+            {
+                <span class="muted mono">@_agentFile.Name</span>
+            }
+        </div>
+    </div>
+    <div class="field">
+        <div class="checkbox">
+            <input type="checkbox" id="agentEnabled" @bind="_agentUpdateEnabled" />
+            <label for="agentEnabled" style="margin:0;">Update aktiv (wird an Clients ausgeliefert)</label>
+        </div>
+    </div>
+    @if (_agentMsg is not null)
+    {
+        <div class="alert @(_agentOk ? "alert-success" : "alert-danger")">@_agentMsg</div>
+    }
+    <div class="actions">
+        <button class="btn btn-primary" disabled="@_agentBusy" @onclick="SaveAgentUpdate">
+            @(_agentBusy ? "Wird hochgeladen…" : "Speichern")
+        </button>
     </div>
 </div>
 
@@ -137,6 +183,14 @@
     private bool _cssSaved;
     private string _previewSrcDoc = "";
 
+    private IBrowserFile? _agentFile;
+    private string _agentVersion = "";
+    private string _agentCurrentVersion = "";
+    private bool _agentUpdateEnabled;
+    private bool _agentBusy;
+    private bool _agentOk;
+    private string? _agentMsg;
+
     private string _enrollmentKey = "";
     private bool _keyRegenerated;
 
@@ -152,7 +206,56 @@
         _orgName = s.OrganizationName;
         _customCss = s.CustomCss ?? "";
         _previewSrcDoc = BuildPreviewDoc(_customCss);
+        _agentCurrentVersion = s.AgentUpdateVersion ?? "";
+        _agentVersion = s.AgentUpdateVersion ?? "";
+        _agentUpdateEnabled = s.AgentUpdateEnabled;
         _enrollmentKey = await SettingsSvc.GetEnrollmentKeyAsync();
+    }
+
+    private void OnAgentFileSelected(InputFileChangeEventArgs e) => _agentFile = e.File;
+
+    private async Task SaveAgentUpdate()
+    {
+        _agentMsg = null;
+        if (_agentFile is not null)
+        {
+            if (string.IsNullOrWhiteSpace(_agentVersion))
+            {
+                _agentOk = false; _agentMsg = "Bitte die Zielversion angeben.";
+                return;
+            }
+            _agentBusy = true;
+            try
+            {
+                long max = Options.Value.MaxUploadMegabytes * 1024 * 1024;
+                StoredPayload stored;
+                await using (var stream = _agentFile.OpenReadStream(max))
+                    stored = await Storage.SaveAsync(stream);
+
+                string? previous = await SettingsSvc.SaveAgentUpdateAsync(
+                    _agentVersion.Trim(), stored.StoredName, stored.Sha256, stored.Size);
+                if (previous is not null) Storage.Delete(previous);
+
+                _agentUpdateEnabled = true;
+                _agentCurrentVersion = _agentVersion.Trim();
+                _agentFile = null;
+                _agentOk = true; _agentMsg = "Agent-Update gespeichert und aktiv.";
+            }
+            catch (Exception ex)
+            {
+                _agentOk = false; _agentMsg = "Fehler: " + ex.Message;
+            }
+            finally
+            {
+                _agentBusy = false;
+            }
+        }
+        else
+        {
+            await SettingsSvc.SetAgentUpdateEnabledAsync(_agentUpdateEnabled);
+            _agentOk = true;
+            _agentMsg = _agentUpdateEnabled ? "Update aktiviert." : "Update deaktiviert.";
+        }
     }
 
     // Push the current (unsaved) CSS into the preview iframe live, without reload.

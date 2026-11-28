@@ -20,6 +20,24 @@ public static class ClientApiEndpoints
         group.MapPost("/clients/poll", PollAsync);
         group.MapPost("/clients/report", ReportAsync);
         group.MapGet("/packages/{packageId:int}/versions/{version}/payload", DownloadAsync);
+        group.MapGet("/agent/update", AgentUpdateAsync);
+    }
+
+    private static async Task<IResult> AgentUpdateAsync(
+        HttpContext http, DeploymentDbContext db, SettingsService settings, PackageStorage storage, CancellationToken ct)
+    {
+        (ClientEntity? client, IResult? failure) = await AuthenticateAsync(http, db, ct);
+        if (failure is not null) return failure;
+        if (client!.Status != ClientApprovalStatus.Approved)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        SettingsEntity s = await settings.GetAsync(ct);
+        if (!s.AgentUpdateEnabled || string.IsNullOrEmpty(s.AgentUpdatePayloadName)
+            || !storage.Exists(s.AgentUpdatePayloadName))
+            return Results.NotFound();
+
+        Stream stream = storage.OpenRead(s.AgentUpdatePayloadName);
+        return Results.File(stream, "application/zip", $"agent-{s.AgentUpdateVersion}.zip", enableRangeProcessing: true);
     }
 
     // ---- registration ----------------------------------------------------

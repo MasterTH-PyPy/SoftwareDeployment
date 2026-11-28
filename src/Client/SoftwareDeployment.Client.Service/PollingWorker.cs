@@ -144,6 +144,16 @@ public sealed class PollingWorker : BackgroundService
             }
         }
 
+        // Agent self-update: if the server offers a newer build, update ourselves.
+        if (resp.AgentUpdate is not null && AgentUpdater.IsNewer(resp.AgentUpdate.Version))
+        {
+            if (await AgentUpdater.TryApplyAsync(api, resp.AgentUpdate, ct))
+            {
+                AgentStateStore.Save(state);
+                return resp.PollIntervalSeconds; // the updater will stop/restart the service
+            }
+        }
+
         AgentStateStore.Save(state);
         return resp.PollIntervalSeconds;
     }

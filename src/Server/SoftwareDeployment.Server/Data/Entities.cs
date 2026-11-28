@@ -163,4 +163,11 @@ public sealed class SettingsEntity
 
     /// <summary>Last bootstrap-secrets revision applied, so we re-seed only on change.</summary>
     public int AppliedSecretsRevision { get; set; }
+
+    // ---- agent self-update ----
+    public bool AgentUpdateEnabled { get; set; }
+    public string? AgentUpdateVersion { get; set; }
+    public string? AgentUpdatePayloadName { get; set; }
+    public string? AgentUpdateSha256 { get; set; }
+    public long AgentUpdateSize { get; set; }
 }
