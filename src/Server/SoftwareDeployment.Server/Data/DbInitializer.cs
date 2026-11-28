@@ -28,6 +28,7 @@ public static class DbInitializer
         await using (DeploymentDbContext db = await factory.CreateDbContextAsync())
         {
             await db.Database.EnsureCreatedAsync();
+            await SchemaUpgrader.EnsureAsync(db, logger); // add columns introduced after first create
         }
 
         var settings = sp.GetRequiredService<SettingsService>();
