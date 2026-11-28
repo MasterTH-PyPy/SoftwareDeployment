@@ -1,0 +1,38 @@
+@page "/audit"
+@inject AuditService Audit
+
+<h1>Audit</h1>
+
+<div class="card">
+    <h2>Administrative Aktionen (letzte @_rows.Count)</h2>
+    @if (_rows.Count == 0)
+    {
+        <div class="table-empty">Noch keine Einträge.</div>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr><th>Zeitpunkt</th><th>Aktor</th><th>Aktion</th><th>Ziel</th><th>Details</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var a in _rows)
+                {
+                    <tr>
+                        <td class="mono">@Fmt.Local(a.TimestampUtc, "dd.MM.yy HH:mm:ss")</td>
+                        <td>@a.Actor</td>
+                        <td><span class="badge badge-muted">@a.Action</span></td>
+                        <td>@(a.Target ?? "—")</td>
+                        <td class="muted">@(a.Detail ?? "")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    private List<AuditLogEntity> _rows = new();
+
+    protected override async Task OnInitializedAsync() => _rows = await Audit.RecentAsync(300);
+}

@@ -23,12 +23,15 @@ public static class AccountEndpoints
         group.MapPost("/logout", LogoutAsync);
     }
 
-    private static async Task<IResult> LoginAsync(HttpContext http, SettingsService settings)
+    private static async Task<IResult> LoginAsync(HttpContext http, SettingsService settings, AuditService audit)
     {
         string source = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
         if (LoginThrottle.IsLocked(source, out TimeSpan remaining))
+        {
+            await audit.LogAsync("Anmeldung gesperrt", null, $"Zu viele Fehlversuche, Sperre aktiv", source);
             return Results.Redirect($"/account/login?error=locked&min={Math.Ceiling(remaining.TotalMinutes)}");
+        }
 
         IFormCollection form = await http.Request.ReadFormAsync();
         string password = form["password"].ToString();
@@ -37,15 +40,17 @@ public static class AccountEndpoints
         if (!await settings.VerifyAdminPasswordAsync(password))
         {
             LoginThrottle.RegisterFailure(source);
+            await audit.LogAsync("Anmeldung fehlgeschlagen", null, "Falsches Kennwort", source);
             return Results.Redirect("/account/login?error=1&returnUrl=" + Uri.EscapeDataString(returnUrl));
         }
 
         LoginThrottle.Reset(source);
         await SignInAsync(http);
+        await audit.LogAsync("Anmeldung erfolgreich", null, null, source);
         return Results.Redirect(returnUrl);
     }
 
-    private static async Task<IResult> SetInitialPasswordAsync(HttpContext http, SettingsService settings)
+    private static async Task<IResult> SetInitialPasswordAsync(HttpContext http, SettingsService settings, AuditService audit)
     {
         // Only valid during first run, before any password exists.
         if (await settings.HasAdminPasswordAsync())
@@ -60,6 +65,8 @@ public static class AccountEndpoints
 
         await settings.SetAdminPasswordAsync(password);
         await SignInAsync(http);
+        await audit.LogAsync("Admin-Kennwort initial gesetzt", null, null,
+            http.Connection.RemoteIpAddress?.ToString() ?? "unknown");
         return Results.Redirect("/");
     }
 

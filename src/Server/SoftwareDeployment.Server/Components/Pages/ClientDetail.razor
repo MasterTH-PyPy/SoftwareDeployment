@@ -1,6 +1,7 @@
 @page "/clients/{Id:guid}"
 @rendermode InteractiveServer
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
+@inject AuditService Audit
 
 @if (_client is null)
 {
@@ -198,9 +199,15 @@ else
         }
         state.ForceRequestedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync();
+        await Audit.LogAsync("Force angefordert", _client?.MachineName, PackageName(packageId));
         _forceMsg = "Force angefordert – wird beim nächsten Poll ausgeführt.";
         await LoadAsync();
     }
+
+    private string PackageName(int packageId)
+        => _forcable.FirstOrDefault(p => p.Id == packageId)?.Name
+           ?? _states.FirstOrDefault(s => s.PackageId == packageId)?.Name
+           ?? $"#{packageId}";
 
     private async Task CancelForce(int packageId)
     {
@@ -212,6 +219,7 @@ else
             state.ForceRequestedAtUtc = null;
             await db.SaveChangesAsync();
         }
+        await Audit.LogAsync("Force abgebrochen", _client?.MachineName, PackageName(packageId));
         _forceMsg = "Force-Anforderung gelöscht.";
         await LoadAsync();
     }

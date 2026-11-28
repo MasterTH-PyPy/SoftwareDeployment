@@ -6,6 +6,7 @@
 @inject IJSRuntime JS
 @inject PackageStorage Storage
 @inject Microsoft.Extensions.Options.IOptions<ServerOptions> Options
+@inject AuditService Audit
 
 <h1>Einstellungen</h1>
 
@@ -240,6 +241,7 @@
                 _agentCurrentVersion = _agentVersion.Trim();
                 _agentFile = null;
                 _agentOk = true; _agentMsg = "Agent-Update gespeichert und aktiv.";
+                await Audit.LogAsync("Agent-Update hochgeladen", null, $"Version {_agentCurrentVersion}");
             }
             catch (Exception ex)
             {
@@ -255,6 +257,7 @@
             await SettingsSvc.SetAgentUpdateEnabledAsync(_agentUpdateEnabled);
             _agentOk = true;
             _agentMsg = _agentUpdateEnabled ? "Update aktiviert." : "Update deaktiviert.";
+            await Audit.LogAsync(_agentUpdateEnabled ? "Agent-Update aktiviert" : "Agent-Update deaktiviert");
         }
     }
 
@@ -269,12 +272,15 @@
     {
         await SettingsSvc.SaveGeneralAsync(_pollInterval, _autoApprove, _orgName);
         _generalSaved = true;
+        await Audit.LogAsync("Allgemeine Einstellungen gespeichert", null,
+            $"Intervall {_pollInterval} min, Auto-Freigabe {(_autoApprove ? "an" : "aus")}");
     }
 
     private async Task SaveCss()
     {
         await SettingsSvc.SaveCustomCssAsync(_customCss);
         _cssSaved = true;
+        await Audit.LogAsync("Eigenes CSS gespeichert");
     }
 
     private async Task InsertCssTemplate()
@@ -332,6 +338,7 @@
     {
         _enrollmentKey = await SettingsSvc.RegenerateEnrollmentKeyAsync();
         _keyRegenerated = true;
+        await Audit.LogAsync("Installationsschlüssel neu erzeugt");
     }
 
     private async Task ChangePassword()
@@ -355,5 +362,6 @@
         await SettingsSvc.SetAdminPasswordAsync(_newPw);
         _oldPw = _newPw = _confirmPw = "";
         _pwOk = true; _pwMessage = "Kennwort geändert.";
+        await Audit.LogAsync("Admin-Kennwort geändert");
     }
 }

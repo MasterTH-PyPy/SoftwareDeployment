@@ -139,6 +139,17 @@ public sealed class InstallLogEntity
     public DateTime ReportedAtUtc { get; set; }
 }
 
+/// <summary>Audit trail of administrative actions (who did what, when).</summary>
+public sealed class AuditLogEntity
+{
+    public long Id { get; set; }
+    public DateTime TimestampUtc { get; set; }
+    public string Actor { get; set; } = "admin";
+    public string Action { get; set; } = string.Empty;
+    public string? Target { get; set; }
+    public string? Detail { get; set; }
+}
+
 /// <summary>Single-row table holding global server configuration.</summary>
 public sealed class SettingsEntity
 {

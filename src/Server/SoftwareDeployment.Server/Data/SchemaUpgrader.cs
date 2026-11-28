@@ -30,6 +30,23 @@ public static class SchemaUpgrader
         ("ClientPackageStates", "ForceRequestedAtUtc", "TEXT"),
     };
 
+    /// <summary>Tables introduced after the first release; created on existing DBs.
+    /// EnsureCreated() already builds them for brand-new databases.</summary>
+    private static readonly (string Table, string CreateSql)[] RequiredTables =
+    {
+        ("AuditLogs",
+            """
+            CREATE TABLE IF NOT EXISTS "AuditLogs" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_AuditLogs" PRIMARY KEY AUTOINCREMENT,
+                "TimestampUtc" TEXT NOT NULL,
+                "Actor" TEXT NOT NULL,
+                "Action" TEXT NOT NULL,
+                "Target" TEXT NULL,
+                "Detail" TEXT NULL
+            )
+            """),
+    };
+
     public static async Task EnsureAsync(DeploymentDbContext db, ILogger logger)
     {
         await db.Database.OpenConnectionAsync();
@@ -37,6 +54,17 @@ public static class SchemaUpgrader
         {
             DbConnection conn = db.Database.GetDbConnection();
 
+            // 1) create any missing tables
+            foreach ((string table, string createSql) in RequiredTables)
+            {
+                if ((await GetColumnsAsync(conn, table)).Count == 0)
+                {
+                    await db.Database.ExecuteSqlRawAsync(createSql);
+                    logger.LogInformation("Schema aktualisiert: Tabelle {Table} angelegt.", table);
+                }
+            }
+
+            // 2) add any missing columns
             foreach (IGrouping<string, (string Table, string Column, string Type)> group in
                      RequiredColumns.GroupBy(c => c.Table))
             {
