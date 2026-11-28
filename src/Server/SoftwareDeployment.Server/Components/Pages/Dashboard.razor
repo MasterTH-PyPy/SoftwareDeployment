@@ -8,7 +8,7 @@
 {
     <div class="alert alert-warning">
         Kein Active Directory erreichbar. Zuweisungen und Poll-Auflösung funktionieren nur,
-        wenn der Server domänengebunden unter dem Servicekonto läuft.
+        wenn der Server domänengebunden unter dem Servicekonto läuft (Direktzuweisung an Clients geht ohne AD).
     </div>
 }
 
@@ -16,19 +16,47 @@
     <div class="card stat">
         <div class="value">@_clientsTotal</div>
         <div class="label">Clients gesamt</div>
+        <div class="meter"><div class="meter-fill ok" style="width:@Pct(_clientsApproved, _clientsTotal)%"></div></div>
+        <div class="muted" style="font-size:.72rem;margin-top:.35rem;">@_clientsApproved freigegeben</div>
     </div>
     <div class="card stat">
         <div class="value" style="color:var(--warning)">@_clientsPending</div>
         <div class="label">Freigabe offen</div>
+        <div class="meter"><div class="meter-fill warn" style="width:@Pct(_clientsPending, _clientsTotal)%"></div></div>
     </div>
     <div class="card stat">
         <div class="value">@_packages</div>
         <div class="label">Pakete</div>
+        <div class="meter"><div class="meter-fill" style="width:@(_packages > 0 ? 100 : 0)%"></div></div>
     </div>
     <div class="card stat">
-        <div class="value" style="color:var(--danger)">@_failures24h</div>
+        <div class="value" style="color:var(--danger)">@_failed24h</div>
         <div class="label">Fehler (24 h)</div>
+        <div class="meter"><div class="meter-fill bad" style="width:@Pct(_failed24h, _total24h)%"></div></div>
     </div>
+</div>
+
+<div class="card">
+    <h2>Aktivität (24 h) — @_total24h Läufe</h2>
+    @if (_total24h == 0)
+    {
+        <div class="table-empty">Keine Läufe in den letzten 24 Stunden.</div>
+    }
+    else
+    {
+        <div class="bar-track">
+            <div class="bar-seg ok" style="width:@Pct(_success24h, _total24h)%"></div>
+            <div class="bar-seg warn" style="width:@Pct(_deferred24h, _total24h)%"></div>
+            <div class="bar-seg bad" style="width:@Pct(_failed24h, _total24h)%"></div>
+            <div class="bar-seg muted" style="width:@Pct(_other24h, _total24h)%"></div>
+        </div>
+        <div class="bar-legend">
+            <span><span class="dot ok"></span>Erfolg @_success24h</span>
+            <span><span class="dot warn"></span>Verschoben @_deferred24h</span>
+            <span><span class="dot bad"></span>Fehler @_failed24h</span>
+            <span><span class="dot muted"></span>Sonstige @_other24h</span>
+        </div>
+    }
 </div>
 
 <div class="card">
@@ -60,7 +88,8 @@
 </div>
 
 @code {
-    private int _clientsTotal, _clientsPending, _packages, _failures24h;
+    private int _clientsTotal, _clientsPending, _clientsApproved, _packages;
+    private int _total24h, _success24h, _failed24h, _deferred24h, _other24h;
     private List<Row> _recent = new();
 
     private sealed record Row(DateTime ReportedAtUtc, string Machine, string PackageName, string Version, InstallResultStatus Status);
@@ -71,11 +100,20 @@
 
         _clientsTotal = await db.Clients.CountAsync();
         _clientsPending = await db.Clients.CountAsync(c => c.Status == ClientApprovalStatus.Pending);
+        _clientsApproved = await db.Clients.CountAsync(c => c.Status == ClientApprovalStatus.Approved);
         _packages = await db.Packages.CountAsync();
 
         DateTime since = DateTime.UtcNow.AddHours(-24);
-        _failures24h = await db.InstallLogs
-            .CountAsync(l => l.ReportedAtUtc >= since && l.Status == InstallResultStatus.Failed);
+        var logs24 = await db.InstallLogs
+            .Where(l => l.ReportedAtUtc >= since)
+            .Select(l => l.Status)
+            .ToListAsync();
+
+        _total24h = logs24.Count;
+        _success24h = logs24.Count(s => s == InstallResultStatus.Success);
+        _failed24h = logs24.Count(s => s == InstallResultStatus.Failed);
+        _deferred24h = logs24.Count(s => s == InstallResultStatus.Deferred);
+        _other24h = _total24h - _success24h - _failed24h - _deferred24h;
 
         var logs = await db.InstallLogs
             .OrderByDescending(l => l.ReportedAtUtc)
@@ -94,4 +132,6 @@
                 l.PackageName, l.Version, l.Status))
             .ToList();
     }
+
+    private static int Pct(int part, int total) => total <= 0 ? 0 : (int)Math.Round(100.0 * part / total);
 }
