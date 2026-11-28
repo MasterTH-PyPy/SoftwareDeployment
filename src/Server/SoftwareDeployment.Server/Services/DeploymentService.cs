@@ -75,17 +75,28 @@ public sealed class DeploymentService(
             .Distinct()
             .ToListAsync(ct);
 
-        if (assignedPackageIds.Count == 0)
+        // Forced packages (admin pressed "Force") are delivered even if not assigned.
+        HashSet<int> forcedPackageIds = (await db.ClientPackageStates
+            .Where(s => s.ClientId == client.Id && s.ForceRequestedAtUtc != null)
+            .Select(s => s.PackageId)
+            .ToListAsync(ct)).ToHashSet();
+
+        var candidateIds = assignedPackageIds.ToHashSet();
+        candidateIds.UnionWith(forcedPackageIds);
+
+        if (candidateIds.Count == 0)
         {
             await db.SaveChangesAsync(ct);
             return response;
         }
 
+        var candidateList = candidateIds.ToList();
+
         List<PackageVersionEntity> current = await db.PackageVersions
             .Include(v => v.Package)
             .Where(v => v.IsCurrent
                         && v.Package.IsEnabled
-                        && assignedPackageIds.Contains(v.PackageId))
+                        && candidateList.Contains(v.PackageId))
             .ToListAsync(ct);
 
         Dictionary<int, string> installed = req.InstalledPackages
@@ -94,14 +105,15 @@ public sealed class DeploymentService(
 
         // Last run per package on THIS client (for interval mode).
         Dictionary<int, DateTime> lastRun = await db.ClientPackageStates
-            .Where(s => s.ClientId == client.Id && assignedPackageIds.Contains(s.PackageId))
+            .Where(s => s.ClientId == client.Id && candidateList.Contains(s.PackageId))
             .ToDictionaryAsync(s => s.PackageId, s => s.UpdatedAtUtc, ct);
 
         DateTime nowUtc = DateTimeOffset.UtcNow.UtcDateTime;
 
         foreach (PackageVersionEntity v in current)
         {
-            if (!ShouldRun(v.Package, v.Version, installed, lastRun, nowUtc))
+            bool force = forcedPackageIds.Contains(v.PackageId);
+            if (!force && !ShouldRun(v.Package, v.Version, installed, lastRun, nowUtc))
                 continue;
 
             response.Tasks.Add(new DeploymentTaskDto
@@ -118,6 +130,7 @@ public sealed class DeploymentService(
                 SuccessExitCodes = v.SuccessExitCodes,
                 PayloadIsArchive = v.PayloadIsArchive,
                 BlockingProcesses = v.Package.BlockingProcesses,
+                Force = force,
             });
         }
 

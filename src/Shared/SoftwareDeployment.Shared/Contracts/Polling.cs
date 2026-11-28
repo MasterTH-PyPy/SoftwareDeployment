@@ -97,4 +97,10 @@ public sealed class DeploymentTaskDto
     /// is open the client defers this task to a later poll.
     /// </summary>
     public string? BlockingProcesses { get; set; }
+
+    /// <summary>
+    /// Forced push (admin pressed "Force"): run now regardless of version/interval,
+    /// and if a blocking app is open, terminate it, install, then restart the app.
+    /// </summary>
+    public bool Force { get; set; }
 }

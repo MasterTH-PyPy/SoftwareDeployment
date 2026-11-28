@@ -9,6 +9,8 @@
   <ItemGroup>
     <!-- DPAPI protection for the stored API key. -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+    <!-- Registry access for the full OS build (UBR). -->
+    <PackageReference Include="Microsoft.Win32.Registry" Version="5.0.0" />
   </ItemGroup>
 
   <ItemGroup>

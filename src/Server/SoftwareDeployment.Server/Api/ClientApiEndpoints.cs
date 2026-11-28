@@ -194,6 +194,7 @@ public static class ClientApiEndpoints
 
             state.Status = r.Status;
             state.UpdatedAtUtc = now;
+            state.ForceRequestedAtUtc = null; // force consumed once the client reports back
         }
 
         client!.LastSeenUtc = now;
@@ -249,7 +250,11 @@ public static class ClientApiEndpoints
             && ((a.TargetType == AssignmentTargetType.Client && a.TargetSid == clientIdKey)
                 || (a.TargetType != AssignmentTargetType.Client && sidList.Contains(a.TargetSid))), ct);
 
-        if (!assigned)
+        // A forced package may be downloaded even if not (yet) assigned.
+        bool forced = await db.ClientPackageStates.AnyAsync(
+            s => s.ClientId == client.Id && s.PackageId == packageId && s.ForceRequestedAtUtc != null, ct);
+
+        if (!assigned && !forced)
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
         Stream stream = storage.OpenRead(pv.PayloadStoredName);
