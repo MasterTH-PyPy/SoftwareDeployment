@@ -79,13 +79,17 @@ public sealed class DeploymentService(
             .GroupBy(p => p.PackageId)
             .ToDictionary(g => g.Key, g => g.Last().Version);
 
+        // Last run per package on THIS client (for interval mode).
+        Dictionary<int, DateTime> lastRun = await db.ClientPackageStates
+            .Where(s => s.ClientId == client.Id && assignedPackageIds.Contains(s.PackageId))
+            .ToDictionaryAsync(s => s.PackageId, s => s.UpdatedAtUtc, ct);
+
+        DateTime nowUtc = DateTimeOffset.UtcNow.UtcDateTime;
+
         foreach (PackageVersionEntity v in current)
         {
-            if (installed.TryGetValue(v.PackageId, out string? have)
-                && VersionMatches(have, v.Version))
-            {
-                continue; // already up to date -> skip, exactly like the old script
-            }
+            if (!ShouldRun(v.Package, v.Version, installed, lastRun, nowUtc))
+                continue;
 
             response.Tasks.Add(new DeploymentTaskDto
             {
@@ -105,6 +109,30 @@ public sealed class DeploymentService(
 
         await db.SaveChangesAsync(ct);
         return response;
+    }
+
+    /// <summary>Decide whether a package is handed to the client this poll, by its
+    /// execution mode.</summary>
+    private static bool ShouldRun(
+        PackageEntity package, string currentVersion,
+        Dictionary<int, string> installed, Dictionary<int, DateTime> lastRun, DateTime nowUtc)
+    {
+        switch (package.ExecutionMode)
+        {
+            case ExecutionMode.Always:
+                return true;
+
+            case ExecutionMode.Interval:
+                int minutes = package.IntervalMinutes > 0 ? package.IntervalMinutes : 1440; // default 24h
+                if (!lastRun.TryGetValue(package.Id, out DateTime last))
+                    return true; // never run on this client
+                return nowUtc - last >= TimeSpan.FromMinutes(minutes);
+
+            case ExecutionMode.OnChange:
+            default:
+                return !(installed.TryGetValue(package.Id, out string? have)
+                         && VersionMatches(have, currentVersion));
+        }
     }
 
     private static bool VersionMatches(string a, string b)
