@@ -8,6 +8,7 @@ namespace SoftwareDeployment.Client.Gui;
 public partial class MainForm : Form
 {
     private readonly System.Windows.Forms.Timer _timer;
+    private string _liveStatus = "";
 
     public MainForm()
     {
@@ -19,21 +20,69 @@ public partial class MainForm : Form
         _timer = new System.Windows.Forms.Timer { Interval = 3000 };
         _timer.Tick += (_, _) => { RefreshStatus(); RefreshPackages(); };
 
-        Load += (_, _) =>
+        Load += async (_, _) =>
         {
             RefreshStatus();
             RefreshPackages();
             RefreshLog();
             _timer.Start();
+            await CheckServerAsync();
         };
         FormClosed += (_, _) => { _timer.Stop(); _timer.Dispose(); };
     }
 
     // ---- status ----------------------------------------------------------
-    private void BtnStatusRefresh_Click(object? sender, EventArgs e)
+    private async void BtnStatusRefresh_Click(object? sender, EventArgs e)
     {
         RefreshStatus();
         RefreshPackages();
+        await CheckServerAsync();
+    }
+
+    /// <summary>Ask the server directly for the current approval status, independent
+    /// of the background service (so the GUI shows the truth even if the service has
+    /// not polled yet).</summary>
+    private async Task CheckServerAsync()
+    {
+        AgentConfig cfg = AgentConfigStore.Load();
+        if (!cfg.IsRegistered)
+        {
+            _liveStatus = "Server-Status (live): nicht registriert.";
+            RefreshStatus();
+            return;
+        }
+
+        _liveStatus = "Server-Status (live): wird geprüft …";
+        RefreshStatus();
+        try
+        {
+            string apiKey = AgentConfigStore.GetApiKey(cfg)!;
+            AgentState st = AgentStateStore.Load();
+            using var api = new DeploymentApiClient(cfg.ServerBaseUrl, cfg.ClientId, apiKey);
+
+            var req = new PollRequest
+            {
+                CurrentUser = ClientInfo.GetConsoleUser(),
+                AgentVersion = ClientInfo.AgentVersion,
+                InstalledPackages = st.Packages
+                    .Where(p => p.Status == InstallResultStatus.Success)
+                    .Select(p => new InstalledPackageDto { PackageId = p.PackageId, Version = p.Version })
+                    .ToList(),
+            };
+
+            PollResponse resp = await api.PollAsync(req);
+            string extra = resp.Status == ClientApprovalStatus.Approved
+                ? (resp.Tasks.Count > 0
+                    ? $" – {resp.Tasks.Count} Aufgabe(n) offen (der Dienst installiert sie)"
+                    : " – keine offenen Aufgaben")
+                : "";
+            _liveStatus = $"Server-Status (live): {StatusText(resp.Status)} (geprüft {DateTime.Now:HH:mm:ss}){extra}";
+        }
+        catch (Exception ex)
+        {
+            _liveStatus = "Server-Status (live): nicht erreichbar – " + ex.Message;
+        }
+        RefreshStatus();
     }
 
     private void RefreshStatus()
@@ -48,11 +97,20 @@ public partial class MainForm : Form
         sb.AppendLine($"Rechner:           {ClientInfo.MachineName} ({ClientInfo.Domain})");
         sb.AppendLine($"Agent-Version:     {ClientInfo.AgentVersion}");
         sb.AppendLine();
+        sb.AppendLine("— Dienst (letzter Stand) —");
         sb.AppendLine($"Freigabe-Status:   {StatusText(st.Status)}");
         sb.AppendLine($"Letzter Poll:      {Local(st.LastPollUtc)}");
         sb.AppendLine($"Poll-Intervall:    {st.PollIntervalSeconds} s");
         if (!string.IsNullOrEmpty(st.LastError))
             sb.AppendLine($"Letzter Fehler:    {st.LastError}");
+        if (Local(st.LastPollUtc) == "—")
+            sb.AppendLine("Hinweis:           Dienst hat noch nicht gepollt – läuft der Dienst „SoftwareDeploymentAgent\"?");
+
+        if (!string.IsNullOrEmpty(_liveStatus))
+        {
+            sb.AppendLine();
+            sb.AppendLine(_liveStatus);
+        }
 
         txtStatus.Text = sb.ToString();
     }
