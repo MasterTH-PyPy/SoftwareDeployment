@@ -15,7 +15,9 @@ public static class AccountEndpoints
     {
         var group = app.MapGroup("/account");
 
-        group.MapPost("/login", LoginAsync).DisableAntiforgery();
+        // Note: /account/login is the Blazor page (renders the form), so the POST
+        // handler lives on a distinct path to avoid an ambiguous endpoint match.
+        group.MapPost("/authenticate", LoginAsync).DisableAntiforgery();
         group.MapPost("/set-initial-password", SetInitialPasswordAsync).DisableAntiforgery();
         group.MapGet("/logout", LogoutAsync);
         group.MapPost("/logout", LogoutAsync);

@@ -37,7 +37,7 @@
         {
             <div class="alert alert-danger">Kennwort falsch.</div>
         }
-        <form method="post" action="/account/login">
+        <form method="post" action="/account/authenticate">
             <input type="hidden" name="returnUrl" value="@(ReturnUrl ?? "/")" />
             <div class="field">
                 <label for="password">Administrator-Kennwort</label>
