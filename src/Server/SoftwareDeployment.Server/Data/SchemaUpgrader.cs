@@ -20,6 +20,8 @@ public static class SchemaUpgrader
         ("Settings", "CustomCss", "TEXT"),
         ("Packages", "ExecutionMode", "INTEGER NOT NULL DEFAULT 0"),
         ("Packages", "IntervalMinutes", "INTEGER NOT NULL DEFAULT 0"),
+        ("Packages", "BlockingProcesses", "TEXT"),
+        ("InstallLogs", "Command", "TEXT"),
     };
 
     public static async Task EnsureAsync(DeploymentDbContext db, ILogger logger)

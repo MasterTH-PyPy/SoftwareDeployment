@@ -68,4 +68,7 @@ public enum InstallResultStatus
     Failed = 3,
     /// <summary>Install was skipped because the installed version already matched.</summary>
     Skipped = 4,
+
+    /// <summary>Postponed because a blocking application was open on the client.</summary>
+    Deferred = 5,
 }

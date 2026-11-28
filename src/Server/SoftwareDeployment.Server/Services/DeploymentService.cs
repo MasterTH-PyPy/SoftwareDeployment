@@ -104,6 +104,7 @@ public sealed class DeploymentService(
                 PayloadSize = v.PayloadSize,
                 SuccessExitCodes = v.SuccessExitCodes,
                 PayloadIsArchive = v.PayloadIsArchive,
+                BlockingProcesses = v.Package.BlockingProcesses,
             });
         }
 

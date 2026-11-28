@@ -13,40 +13,72 @@ namespace SoftwareDeployment.Client.Service;
 public sealed class PollingWorker : BackgroundService
 {
     private const int MaxParallel = 4;
+    private const int RetryAfterFailureSeconds = 30;
+
+    // Wake signal so a network change can trigger an immediate poll (catch up after
+    // a reboot without WLAN / VPN that only comes up a while later).
+    private readonly SemaphoreSlim _wake = new(0, 1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         AgentPaths.EnsureCreated();
         AgentLog.Info("Agent-Dienst gestartet.");
 
-        while (!stoppingToken.IsCancellationRequested)
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailability;
+        try
         {
-            int interval = DeploymentConstants.DefaultPollIntervalSeconds;
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                interval = await PollOnceAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                AgentLog.Error("Poll fehlgeschlagen: " + ex.Message);
-                SaveError(ex.Message);
-            }
+                int delaySeconds;
+                try
+                {
+                    delaySeconds = await PollOnceAsync(stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    // Likely offline (no WLAN yet). Retry soon instead of waiting the full interval.
+                    AgentLog.Error("Poll fehlgeschlagen: " + ex.Message);
+                    SaveError(ex.Message);
+                    delaySeconds = RetryAfterFailureSeconds;
+                }
 
-            try
-            {
-                await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(interval, 30, 86_400)), stoppingToken);
+                try
+                {
+                    // Wait for the delay OR an early wake (network became available).
+                    await _wake.WaitAsync(
+                        TimeSpan.FromSeconds(Math.Clamp(delaySeconds, 15, 86_400)), stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
             }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
+        }
+        finally
+        {
+            System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+            System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailability;
         }
 
         AgentLog.Info("Agent-Dienst gestoppt.");
+    }
+
+    private void OnNetworkChanged(object? sender, EventArgs e) => Wake();
+    private void OnNetworkAvailability(object? sender, System.Net.NetworkInformation.NetworkAvailabilityEventArgs e)
+    {
+        if (e.IsAvailable) Wake();
+    }
+
+    private void Wake()
+    {
+        // Release at most once so pending signals don't cause a tight loop.
+        try { if (_wake.CurrentCount == 0) _wake.Release(); }
+        catch (SemaphoreFullException) { /* already signalled */ }
     }
 
     private static async Task<int> PollOnceAsync(CancellationToken ct)

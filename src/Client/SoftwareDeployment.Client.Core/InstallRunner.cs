@@ -25,6 +25,17 @@ public sealed class InstallRunner(DeploymentApiClient api)
             StartedAtUtc = DateTimeOffset.UtcNow,
         };
 
+        // Defer if the user has a blocking application open (don't update it live).
+        string? blocker = FindRunningBlocker(task.BlockingProcesses);
+        if (blocker is not null)
+        {
+            result.Status = InstallResultStatus.Deferred;
+            result.Message = $"Verschoben: Anwendung '{blocker}' ist geöffnet.";
+            result.FinishedAtUtc = DateTimeOffset.UtcNow;
+            AgentLog.Info($"{task.PackageName} {task.Version}: verschoben – '{blocker}' läuft.");
+            return result;
+        }
+
         string workDir = Path.Combine(AgentPaths.WorkDir, $"{task.PackageId}_{Guid.NewGuid():N}");
         try
         {
@@ -135,6 +146,24 @@ public sealed class InstallRunner(DeploymentApiClient api)
         await process.WaitForExitAsync(ct);
 
         return (process.ExitCode, output.ToString());
+    }
+
+    /// <summary>Returns the name of the first blocking process that is running, or null.</summary>
+    private static string? FindRunningBlocker(string? blockingProcesses)
+    {
+        if (string.IsNullOrWhiteSpace(blockingProcesses)) return null;
+
+        foreach (string raw in blockingProcesses.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string name = raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? raw[..^4] : raw;
+            try
+            {
+                if (System.Diagnostics.Process.GetProcessesByName(name).Length > 0)
+                    return name;
+            }
+            catch { /* ignore and continue */ }
+        }
+        return null;
     }
 
     private static bool IsSuccess(string successExitCodes, int exitCode)

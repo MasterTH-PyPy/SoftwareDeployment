@@ -76,4 +76,10 @@ public sealed class DeploymentTaskDto
     /// CommandFileName; if false CommandFileName is the payload itself.
     /// </summary>
     public bool PayloadIsArchive { get; set; }
+
+    /// <summary>
+    /// Comma-separated process names (without .exe) that must NOT be running; if one
+    /// is open the client defers this task to a later poll.
+    /// </summary>
+    public string? BlockingProcesses { get; set; }
 }

@@ -19,6 +19,7 @@ public static class StatusBadge
         InstallResultStatus.Skipped => Pill("badge-muted", "Übersprungen"),
         InstallResultStatus.Failed => Pill("badge-failed", "Fehler"),
         InstallResultStatus.Running => Pill("badge-running", "Läuft"),
+        InstallResultStatus.Deferred => Pill("badge-pending", "Verschoben"),
         _ => Pill("badge-muted", "Ausstehend"),
     };
 
