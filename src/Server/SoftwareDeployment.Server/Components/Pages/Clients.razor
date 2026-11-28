@@ -1,6 +1,7 @@
 @page "/clients"
 @rendermode InteractiveServer
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
+@inject AuditService Audit
 
 <h1>Clients</h1>
 
@@ -86,21 +87,25 @@
 
     private async Task SetStatus(Guid id, ClientApprovalStatus status)
     {
+        string machine = "";
         await using (var db = await DbFactory.CreateDbContextAsync())
         {
             var c = await db.Clients.FindAsync(id);
-            if (c is not null) { c.Status = status; await db.SaveChangesAsync(); }
+            if (c is not null) { c.Status = status; machine = c.MachineName; await db.SaveChangesAsync(); }
         }
+        await Audit.LogAsync($"Client {status}", machine);
         await LoadAsync();
     }
 
     private async Task Delete(Guid id)
     {
+        string machine = "";
         await using (var db = await DbFactory.CreateDbContextAsync())
         {
             var c = await db.Clients.FindAsync(id);
-            if (c is not null) { db.Clients.Remove(c); await db.SaveChangesAsync(); }
+            if (c is not null) { machine = c.MachineName; db.Clients.Remove(c); await db.SaveChangesAsync(); }
         }
+        await Audit.LogAsync("Client entfernt", machine);
         await LoadAsync();
     }
 

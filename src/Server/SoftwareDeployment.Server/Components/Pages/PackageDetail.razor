@@ -3,6 +3,7 @@
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
 @inject PackageStorage Storage
 @inject IDirectoryService Ad
+@inject AuditService Audit
 @inject Microsoft.Extensions.Options.IOptions<ServerOptions> Options
 @inject NavigationManager Nav
 
@@ -506,6 +507,7 @@ else
                 CreatedAtUtc = DateTime.UtcNow,
             });
             await db.SaveChangesAsync();
+            await Audit.LogAsync("Paketversion hochgeladen", _package?.Name, $"Version {version}");
 
             _uploadOk = true;
             _version = _commandFile = _arguments = "";

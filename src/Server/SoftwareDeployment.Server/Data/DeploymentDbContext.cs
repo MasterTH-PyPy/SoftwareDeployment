@@ -11,6 +11,7 @@ public sealed class DeploymentDbContext(DbContextOptions<DeploymentDbContext> op
     public DbSet<AssignmentEntity> Assignments => Set<AssignmentEntity>();
     public DbSet<ClientPackageStateEntity> ClientPackageStates => Set<ClientPackageStateEntity>();
     public DbSet<InstallLogEntity> InstallLogs => Set<InstallLogEntity>();
+    public DbSet<AuditLogEntity> AuditLogs => Set<AuditLogEntity>();
     public DbSet<SettingsEntity> Settings => Set<SettingsEntity>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -71,6 +72,14 @@ public sealed class DeploymentDbContext(DbContextOptions<DeploymentDbContext> op
                 .HasForeignKey(x => x.ClientId)
                 .OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => x.ReportedAtUtc);
+        });
+
+        b.Entity<AuditLogEntity>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.TimestampUtc);
+            e.Property(x => x.Actor).HasMaxLength(128);
+            e.Property(x => x.Action).HasMaxLength(128);
         });
 
         b.Entity<SettingsEntity>(e =>
