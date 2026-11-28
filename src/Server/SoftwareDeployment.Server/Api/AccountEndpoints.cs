@@ -25,13 +25,22 @@ public static class AccountEndpoints
 
     private static async Task<IResult> LoginAsync(HttpContext http, SettingsService settings)
     {
+        string source = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+        if (LoginThrottle.IsLocked(source, out TimeSpan remaining))
+            return Results.Redirect($"/account/login?error=locked&min={Math.Ceiling(remaining.TotalMinutes)}");
+
         IFormCollection form = await http.Request.ReadFormAsync();
         string password = form["password"].ToString();
         string returnUrl = SafeReturnUrl(form["returnUrl"].ToString());
 
         if (!await settings.VerifyAdminPasswordAsync(password))
+        {
+            LoginThrottle.RegisterFailure(source);
             return Results.Redirect("/account/login?error=1&returnUrl=" + Uri.EscapeDataString(returnUrl));
+        }
 
+        LoginThrottle.Reset(source);
         await SignInAsync(http);
         return Results.Redirect(returnUrl);
     }

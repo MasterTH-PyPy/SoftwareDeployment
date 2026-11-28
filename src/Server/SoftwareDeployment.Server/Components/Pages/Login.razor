@@ -37,6 +37,10 @@
         {
             <div class="alert alert-danger">Kennwort falsch.</div>
         }
+        else if (Error == "locked")
+        {
+            <div class="alert alert-danger">Zu viele Fehlversuche. Bitte @(string.IsNullOrEmpty(Min) ? "einige" : Min) Minuten warten.</div>
+        }
         <form method="post" action="/account/authenticate">
             <input type="hidden" name="returnUrl" value="@(ReturnUrl ?? "/")" />
             <div class="field">
@@ -51,6 +55,7 @@
 @code {
     [SupplyParameterFromQuery] public string? Error { get; set; }
     [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] public string? Min { get; set; }
 
     private bool _hasPassword;
 
