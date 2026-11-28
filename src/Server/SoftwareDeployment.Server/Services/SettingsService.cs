@@ -20,7 +20,7 @@ public sealed class SettingsService(
         await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
         SettingsEntity s = await EnsureAsync(db, ct);
         branding.OrganizationName = s.OrganizationName; // keep display name in sync
-        branding.CustomCss = s.CustomCss ?? string.Empty;
+        branding.CustomCss = CssSanitizer.Sanitize(s.CustomCss); // defense in depth
         return s;
     }
 
@@ -28,7 +28,8 @@ public sealed class SettingsService(
     {
         await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
         SettingsEntity s = await EnsureAsync(db, ct);
-        s.CustomCss = string.IsNullOrWhiteSpace(customCss) ? null : customCss;
+        string sanitized = CssSanitizer.Sanitize(customCss);
+        s.CustomCss = string.IsNullOrWhiteSpace(sanitized) ? null : sanitized;
         await db.SaveChangesAsync(ct);
         branding.CustomCss = s.CustomCss ?? string.Empty; // apply on next full page load
     }
