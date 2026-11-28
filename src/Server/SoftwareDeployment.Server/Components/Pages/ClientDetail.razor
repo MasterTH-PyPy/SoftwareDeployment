@@ -35,19 +35,35 @@ else
         else
         {
             <table>
-                <thead><tr><th>Paket</th><th>Installierte Version</th><th>Status</th><th>Aktualisiert</th><th></th></tr></thead>
+                <thead><tr><th>Paket</th><th>Installiert</th><th>Verfügbar</th><th>Aktuell?</th><th>Status</th><th>Aktualisiert</th><th></th></tr></thead>
                 <tbody>
                     @foreach (var s in _states)
                     {
                         <tr>
                             <td>@s.Name</td>
                             <td class="mono">@(string.IsNullOrEmpty(s.Version) ? "—" : s.Version)</td>
+                            <td class="mono">@(string.IsNullOrEmpty(s.CurrentVersion) ? "—" : s.CurrentVersion)</td>
+                            <td>
+                                @if (string.IsNullOrEmpty(s.CurrentVersion))
+                                {
+                                    <span class="muted">—</span>
+                                }
+                                else if (string.Equals(s.Version, s.CurrentVersion, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <span class="badge badge-approved">aktuell</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-pending">Update verfügbar</span>
+                                }
+                            </td>
                             <td>@StatusBadge.Render(s.Status)</td>
                             <td class="mono">@Fmt.Local(s.UpdatedUtc, "dd.MM.yy HH:mm")</td>
                             <td>
                                 @if (s.ForceRequested)
                                 {
                                     <span class="badge badge-running">Force angefordert</span>
+                                    <button class="btn btn-sm" @onclick="() => CancelForce(s.PackageId)">Abbrechen</button>
                                 }
                                 else
                                 {
@@ -136,7 +152,7 @@ else
     private int _forcePackageId;
     private string? _forceMsg;
 
-    private sealed record StateRow(int PackageId, string Name, string Version, InstallResultStatus Status, DateTime UpdatedUtc, bool ForceRequested);
+    private sealed record StateRow(int PackageId, string Name, string Version, string CurrentVersion, InstallResultStatus Status, DateTime UpdatedUtc, bool ForceRequested);
     private sealed record PackageRow(int Id, string Name, string Version);
 
     protected override async Task OnParametersSetAsync() => await LoadAsync();
@@ -155,8 +171,11 @@ else
 
         var states = await db.ClientPackageStates
             .Where(s => s.ClientId == Id)
-            .Join(db.Packages, s => s.PackageId, p => p.Id,
-                  (s, p) => new StateRow(p.Id, p.Name, s.InstalledVersion, s.Status, s.UpdatedAtUtc, s.ForceRequestedAtUtc != null))
+            .Join(db.Packages, s => s.PackageId, p => p.Id, (s, p) => new { s, p })
+            .Select(x => new StateRow(
+                x.p.Id, x.p.Name, x.s.InstalledVersion,
+                x.p.Versions.Where(v => v.IsCurrent).Select(v => v.Version).FirstOrDefault() ?? "",
+                x.s.Status, x.s.UpdatedAtUtc, x.s.ForceRequestedAtUtc != null))
             .ToListAsync();
         _states = states.OrderBy(r => r.Name).ToList();
 
@@ -180,6 +199,20 @@ else
         state.ForceRequestedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync();
         _forceMsg = "Force angefordert – wird beim nächsten Poll ausgeführt.";
+        await LoadAsync();
+    }
+
+    private async Task CancelForce(int packageId)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var state = await db.ClientPackageStates
+            .FirstOrDefaultAsync(s => s.ClientId == Id && s.PackageId == packageId);
+        if (state is not null)
+        {
+            state.ForceRequestedAtUtc = null;
+            await db.SaveChangesAsync();
+        }
+        _forceMsg = "Force-Anforderung gelöscht.";
         await LoadAsync();
     }
 
