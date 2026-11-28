@@ -1,0 +1,64 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
+
+namespace SoftwareDeployment.Server.Data;
+
+/// <summary>
+/// Lightweight forward-only schema upgrade for the SQLite database. Runs after
+/// <see cref="Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade.EnsureCreatedAsync"/>,
+/// which creates missing tables but never alters existing ones. Here we add any
+/// columns that were introduced after a database was first created, so upgrades
+/// don't require deleting the database. SQLite is dynamically typed, so a plain
+/// <c>ALTER TABLE ADD COLUMN</c> is enough for additive changes.
+/// </summary>
+public static class SchemaUpgrader
+{
+    /// <summary>Columns that must exist; added if missing. Extend this list when
+    /// new columns are introduced.</summary>
+    private static readonly (string Table, string Column, string Type)[] RequiredColumns =
+    {
+        ("Settings", "CustomCss", "TEXT"),
+    };
+
+    public static async Task EnsureAsync(DeploymentDbContext db, ILogger logger)
+    {
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            DbConnection conn = db.Database.GetDbConnection();
+
+            foreach (IGrouping<string, (string Table, string Column, string Type)> group in
+                     RequiredColumns.GroupBy(c => c.Table))
+            {
+                HashSet<string> existing = await GetColumnsAsync(conn, group.Key);
+                if (existing.Count == 0)
+                    continue; // table not present (EnsureCreated handles brand-new DBs)
+
+                foreach ((string table, string column, string type) in group)
+                {
+                    if (existing.Contains(column))
+                        continue;
+
+                    await db.Database.ExecuteSqlRawAsync(
+                        $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" {type}");
+                    logger.LogInformation("Schema aktualisiert: Spalte {Table}.{Column} ergänzt.", table, column);
+                }
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    private static async Task<HashSet<string>> GetColumnsAsync(DbConnection conn, string table)
+    {
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using DbCommand cmd = conn.CreateCommand();
+        cmd.CommandText = $"PRAGMA table_info(\"{table}\")";
+        await using DbDataReader reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            columns.Add(reader.GetString(1)); // 0=cid, 1=name
+        return columns;
+    }
+}
