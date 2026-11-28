@@ -29,6 +29,19 @@ public sealed class DeploymentService(
             PollIntervalSeconds = cfg.PollIntervalSeconds,
         };
 
+        // Offer the agent self-update (the client decides whether its version is older).
+        if (cfg.AgentUpdateEnabled
+            && !string.IsNullOrWhiteSpace(cfg.AgentUpdateVersion)
+            && !string.IsNullOrWhiteSpace(cfg.AgentUpdatePayloadName))
+        {
+            response.AgentUpdate = new AgentUpdateDto
+            {
+                Version = cfg.AgentUpdateVersion!,
+                Sha256 = cfg.AgentUpdateSha256 ?? string.Empty,
+                Size = cfg.AgentUpdateSize,
+            };
+        }
+
         // Refresh the "last seen" fields on every contact.
         client.LastSeenUtc = DateTime.UtcNow;
         client.LastKnownUser = req.CurrentUser;

@@ -22,6 +22,11 @@ public static class SchemaUpgrader
         ("Packages", "IntervalMinutes", "INTEGER NOT NULL DEFAULT 0"),
         ("Packages", "BlockingProcesses", "TEXT"),
         ("InstallLogs", "Command", "TEXT"),
+        ("Settings", "AgentUpdateEnabled", "INTEGER NOT NULL DEFAULT 0"),
+        ("Settings", "AgentUpdateVersion", "TEXT"),
+        ("Settings", "AgentUpdatePayloadName", "TEXT"),
+        ("Settings", "AgentUpdateSha256", "TEXT"),
+        ("Settings", "AgentUpdateSize", "INTEGER NOT NULL DEFAULT 0"),
     };
 
     public static async Task EnsureAsync(DeploymentDbContext db, ILogger logger)

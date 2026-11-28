@@ -37,6 +37,21 @@ public sealed class PollResponse
 
     /// <summary>Packages that need to be (re)installed on this client right now.</summary>
     public List<DeploymentTaskDto> Tasks { get; set; } = new();
+
+    /// <summary>Agent self-update offered by the server, or null if none/disabled.</summary>
+    public AgentUpdateDto? AgentUpdate { get; set; }
+}
+
+/// <summary>A newer agent build the client can update itself to.</summary>
+public sealed class AgentUpdateDto
+{
+    /// <summary>Target agent version (e.g. "0.2.0.0").</summary>
+    public string Version { get; set; } = string.Empty;
+
+    /// <summary>SHA-256 (hex) of the update .zip, for verification.</summary>
+    public string Sha256 { get; set; } = string.Empty;
+
+    public long Size { get; set; }
 }
 
 /// <summary>A single unit of work handed to the client.</summary>

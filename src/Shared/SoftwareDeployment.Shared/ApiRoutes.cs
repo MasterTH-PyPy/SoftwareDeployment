@@ -23,6 +23,9 @@ public static class ApiRoutes
     public static string Download(int packageId, string version)
         => $"{ApiBase}/packages/{packageId}/versions/{Uri.EscapeDataString(version)}/payload";
 
+    /// <summary>GET — download the current agent self-update payload (a .zip of the agent files).</summary>
+    public const string AgentUpdate = ApiBase + "/agent/update";
+
     /// <summary>Header carrying the per-client api key on every authenticated call.</summary>
     public const string ClientIdHeader = "X-Client-Id";
     public const string ApiKeyHeader = "X-Api-Key";

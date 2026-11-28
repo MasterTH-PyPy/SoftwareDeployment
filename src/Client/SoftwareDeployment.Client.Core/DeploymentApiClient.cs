@@ -69,5 +69,17 @@ public sealed class DeploymentApiClient : IDisposable
         await src.CopyToAsync(dst, ct);
     }
 
+    public async Task DownloadAgentUpdateAsync(string destPath, CancellationToken ct = default)
+    {
+        using HttpResponseMessage resp = await _http.GetAsync(
+            ApiRoutes.AgentUpdate, HttpCompletionOption.ResponseHeadersRead, ct);
+        resp.EnsureSuccessStatusCode();
+
+        await using Stream src = await resp.Content.ReadAsStreamAsync(ct);
+        await using var dst = new FileStream(
+            destPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true);
+        await src.CopyToAsync(dst, ct);
+    }
+
     public void Dispose() => _http.Dispose();
 }
