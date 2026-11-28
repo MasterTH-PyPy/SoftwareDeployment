@@ -136,6 +136,11 @@ public static class ClientApiEndpoints
                 .Select(p => p.Name)
                 .FirstOrDefaultAsync(ct) ?? $"#{r.PackageId}";
 
+            // Reconstruct the executed command from the reported version, if present.
+            PackageVersionEntity? pv = await db.PackageVersions
+                .FirstOrDefaultAsync(v => v.PackageId == r.PackageId && v.Version == r.Version, ct);
+            string? command = pv is null ? null : BuildCommand(pv);
+
             db.InstallLogs.Add(new InstallLogEntity
             {
                 ClientId = client!.Id,
@@ -145,6 +150,7 @@ public static class ClientApiEndpoints
                 Status = r.Status,
                 ExitCode = r.ExitCode,
                 Message = message,
+                Command = command,
                 StartedAtUtc = r.StartedAtUtc.UtcDateTime,
                 FinishedAtUtc = r.FinishedAtUtc.UtcDateTime,
                 ReportedAtUtc = now,
@@ -164,8 +170,8 @@ public static class ClientApiEndpoints
                 db.ClientPackageStates.Add(state);
             }
 
-            // Only advance the recorded installed version on success.
-            if (r.Status == InstallResultStatus.Success || r.Status == InstallResultStatus.Skipped)
+            // Only advance the recorded installed version on success (not deferred/failed).
+            if (r.Status == InstallResultStatus.Success)
                 state.InstalledVersion = r.Version;
 
             state.Status = r.Status;
@@ -175,6 +181,20 @@ public static class ClientApiEndpoints
         client!.LastSeenUtc = now;
         await db.SaveChangesAsync(ct);
         return Results.Ok();
+    }
+
+    /// <summary>Human-readable form of the command the client runs for a version.</summary>
+    private static string BuildCommand(PackageVersionEntity v)
+    {
+        string file = v.CommandFileName;
+        string args = v.Arguments ?? string.Empty;
+        return v.InstallerType switch
+        {
+            InstallerType.Msi => $"msiexec /i \"{file}\" {args}".Trim(),
+            InstallerType.Bat => $"cmd /c \"{file}\" {args}".Trim(),
+            InstallerType.PowerShell => $"powershell -ExecutionPolicy Bypass -NoProfile -File \"{file}\" {args}".Trim(),
+            _ => $"\"{file}\" {args}".Trim(),
+        };
     }
 
     // ---- download --------------------------------------------------------

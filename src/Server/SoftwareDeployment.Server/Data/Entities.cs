@@ -42,6 +42,12 @@ public sealed class PackageEntity
     /// <summary>Minutes between runs when <see cref="ExecutionMode"/> is Interval.</summary>
     public int IntervalMinutes { get; set; }
 
+    /// <summary>
+    /// Comma-separated process names (without .exe) that must NOT be running for an
+    /// install to proceed. If one is open the run is deferred to a later poll.
+    /// </summary>
+    public string? BlockingProcesses { get; set; }
+
     public ICollection<PackageVersionEntity> Versions { get; set; } = new List<PackageVersionEntity>();
     public ICollection<AssignmentEntity> Assignments { get; set; } = new List<AssignmentEntity>();
 }
@@ -121,6 +127,9 @@ public sealed class InstallLogEntity
     public InstallResultStatus Status { get; set; }
     public int? ExitCode { get; set; }
     public string? Message { get; set; }
+
+    /// <summary>The command that was executed (installer type + file + arguments).</summary>
+    public string? Command { get; set; }
 
     public DateTime StartedAtUtc { get; set; }
     public DateTime FinishedAtUtc { get; set; }

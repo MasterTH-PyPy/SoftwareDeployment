@@ -1,0 +1,115 @@
+@page "/clients/{Id:guid}"
+@inject IDbContextFactory<DeploymentDbContext> DbFactory
+
+@if (_client is null)
+{
+    <div class="card"><p>Client nicht gefunden. <a href="/clients">Zurück</a></p></div>
+}
+else
+{
+    <div class="page-head">
+        <h1>@_client.MachineName</h1>
+        <a class="btn btn-sm" href="/clients">← Clients</a>
+    </div>
+
+    <div class="card">
+        <div class="field-row">
+            <div class="field"><label>Domäne</label><div class="mono">@_client.Domain</div></div>
+            <div class="field"><label>Status</label><div>@StatusBadge.Render(_client.Status)</div></div>
+            <div class="field"><label>Angemeldeter Benutzer</label><div>@(_client.LastKnownUser ?? "—")</div></div>
+        </div>
+        <div class="field-row">
+            <div class="field"><label>Betriebssystem</label><div class="muted">@_client.OsVersion</div></div>
+            <div class="field"><label>Agent-Version</label><div class="mono">@_client.AgentVersion</div></div>
+            <div class="field"><label>Zuletzt gesehen</label><div class="mono">@Fmt.Local(_client.LastSeenUtc, "dd.MM.yy HH:mm:ss")</div></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Aktueller Stand</h2>
+        @if (_states.Count == 0)
+        {
+            <div class="table-empty">Noch nichts gemeldet.</div>
+        }
+        else
+        {
+            <table>
+                <thead><tr><th>Paket</th><th>Installierte Version</th><th>Status</th><th>Aktualisiert</th></tr></thead>
+                <tbody>
+                    @foreach (var s in _states)
+                    {
+                        <tr>
+                            <td>@s.Name</td>
+                            <td class="mono">@(string.IsNullOrEmpty(s.Version) ? "—" : s.Version)</td>
+                            <td>@StatusBadge.Render(s.Status)</td>
+                            <td class="mono">@Fmt.Local(s.UpdatedUtc, "dd.MM.yy HH:mm")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+
+    <div class="card">
+        <h2>Protokoll (letzte @_logs.Count)</h2>
+        @if (_logs.Count == 0)
+        {
+            <div class="table-empty">Noch keine Läufe.</div>
+        }
+        else
+        {
+            <table>
+                <thead>
+                    <tr><th>Zeitpunkt</th><th>Paket</th><th>Version</th><th>Status</th><th>Exit</th><th>Befehl</th><th>Meldung</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var l in _logs)
+                    {
+                        <tr>
+                            <td class="mono">@Fmt.Local(l.ReportedAtUtc, "dd.MM.yy HH:mm:ss")</td>
+                            <td>@l.PackageName</td>
+                            <td class="mono">@l.Version</td>
+                            <td>@StatusBadge.Render(l.Status)</td>
+                            <td class="mono">@(l.ExitCode?.ToString() ?? "—")</td>
+                            <td class="mono" style="max-width:280px; word-break:break-all;">@(l.Command ?? "—")</td>
+                            <td class="muted" style="max-width:280px;">@Truncate(l.Message)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private ClientEntity? _client;
+    private List<StateRow> _states = new();
+    private List<InstallLogEntity> _logs = new();
+
+    private sealed record StateRow(string Name, string Version, InstallResultStatus Status, DateTime UpdatedUtc);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _client = await db.Clients.FirstOrDefaultAsync(c => c.Id == Id);
+        if (_client is null) return;
+
+        _logs = await db.InstallLogs
+            .Where(l => l.ClientId == Id)
+            .OrderByDescending(l => l.ReportedAtUtc)
+            .Take(300)
+            .ToListAsync();
+
+        var states = await db.ClientPackageStates
+            .Where(s => s.ClientId == Id)
+            .Join(db.Packages, s => s.PackageId, p => p.Id,
+                  (s, p) => new StateRow(p.Name, s.InstalledVersion, s.Status, s.UpdatedAtUtc))
+            .ToListAsync();
+        _states = states.OrderBy(r => r.Name).ToList();
+    }
+
+    private static string Truncate(string? s)
+        => string.IsNullOrEmpty(s) ? "" : (s.Length <= 160 ? s : s[..160] + "…");
+}

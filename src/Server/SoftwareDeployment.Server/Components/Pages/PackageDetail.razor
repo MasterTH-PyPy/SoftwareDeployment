@@ -59,6 +59,11 @@ else
             „Immer" eignet sich z. B. für einen TimeSync bei jedem Poll; „Intervall" für Tools,
             die mindestens alle X Stunden laufen sollen (z. B. wenn am VPN/ohne WLAN die GPO nicht griff).
         </p>
+        <div class="field">
+            <label>Nicht ausführen, wenn Anwendung offen (Prozessnamen, kommagetrennt)</label>
+            <input type="text" @bind="_blockingProcesses" placeholder="z. B. winword, excel, acad" />
+            <span class="muted" style="font-size:.8rem;">Läuft einer dieser Prozesse auf dem Client, wird der Lauf verschoben (nächster Poll).</span>
+        </div>
         @if (_execSaved)
         {
             <div class="alert alert-success">Gespeichert.</div>
@@ -290,6 +295,7 @@ else
     // execution mode
     private string _executionMode = "OnChange";
     private int _intervalMinutes = 1440;
+    private string _blockingProcesses = "";
     private bool _execSaved;
 
     // upload form
@@ -320,6 +326,7 @@ else
 
         _executionMode = _package.ExecutionMode.ToString();
         _intervalMinutes = _package.IntervalMinutes > 0 ? _package.IntervalMinutes : 1440;
+        _blockingProcesses = _package.BlockingProcesses ?? "";
 
         _versions = await db.PackageVersions
             .Where(v => v.PackageId == Id)
@@ -357,6 +364,7 @@ else
         {
             p.ExecutionMode = Enum.Parse<ExecutionMode>(_executionMode);
             p.IntervalMinutes = p.ExecutionMode == ExecutionMode.Interval ? Math.Max(1, _intervalMinutes) : 0;
+            p.BlockingProcesses = string.IsNullOrWhiteSpace(_blockingProcesses) ? null : _blockingProcesses.Trim();
             await db.SaveChangesAsync();
         }
         _execSaved = true;

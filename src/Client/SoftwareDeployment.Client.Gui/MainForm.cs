@@ -236,6 +236,7 @@ public partial class MainForm : Form
         InstallResultStatus.Failed => "Fehler",
         InstallResultStatus.Skipped => "Übersprungen",
         InstallResultStatus.Running => "Läuft",
+        InstallResultStatus.Deferred => "Verschoben (App offen)",
         _ => "Ausstehend",
     };
 

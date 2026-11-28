@@ -48,7 +48,7 @@
                 @foreach (var c in _all)
                 {
                     <tr>
-                        <td><strong>@c.MachineName</strong><br /><span class="muted mono">@c.Domain</span></td>
+                        <td><a href="@($"/clients/{c.Id}")"><strong>@c.MachineName</strong></a><br /><span class="muted mono">@c.Domain</span></td>
                         <td>@StatusBadge.Render(c.Status)</td>
                         <td>@(string.IsNullOrEmpty(c.LastKnownUser) ? "—" : c.LastKnownUser)</td>
                         <td class="mono">@LastSeen(c.LastSeenUtc)</td>
