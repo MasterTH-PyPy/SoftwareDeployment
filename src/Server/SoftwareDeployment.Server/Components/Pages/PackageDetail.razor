@@ -34,6 +34,38 @@ else
         <button class="btn btn-danger btn-sm" @onclick="DeletePackage">Paket löschen</button>
     </div>
 
+    <!-- ---- execution mode ---- -->
+    <div class="card">
+        <h2>Ausführung</h2>
+        <div class="field-row">
+            <div class="field" style="max-width:320px;">
+                <label>Wann ausführen?</label>
+                <select @bind="_executionMode">
+                    <option value="OnChange">Einmalig (nur bei Versionsänderung)</option>
+                    <option value="Always">Immer (bei jeder Ausführung)</option>
+                    <option value="Interval">Intervall (wenn letzter Lauf länger her)</option>
+                </select>
+            </div>
+            @if (_executionMode == "Interval")
+            {
+                <div class="field" style="max-width:220px;">
+                    <label>Intervall (Minuten)</label>
+                    <input type="number" min="1" @bind="_intervalMinutes" />
+                    <span class="muted" style="font-size:.8rem;">z. B. 1440 = 24 h. Läuft, wenn der letzte Lauf auf dem Client länger her ist.</span>
+                </div>
+            }
+        </div>
+        <p class="muted" style="font-size:.85rem;">
+            „Immer" eignet sich z. B. für einen TimeSync bei jedem Poll; „Intervall" für Tools,
+            die mindestens alle X Stunden laufen sollen (z. B. wenn am VPN/ohne WLAN die GPO nicht griff).
+        </p>
+        @if (_execSaved)
+        {
+            <div class="alert alert-success">Gespeichert.</div>
+        }
+        <button class="btn btn-primary" @onclick="SaveExecution">Speichern</button>
+    </div>
+
     <!-- ---- upload new version ---- -->
     <div class="card">
         <h2>Neue Version hochladen</h2>
@@ -255,6 +287,11 @@ else
     private List<ClientEntity> _clients = new();
     private HashSet<Guid> _assignedClientIds = new();
 
+    // execution mode
+    private string _executionMode = "OnChange";
+    private int _intervalMinutes = 1440;
+    private bool _execSaved;
+
     // upload form
     private string _version = "";
     private string _installerType = "Exe";
@@ -281,6 +318,9 @@ else
         _package = await db.Packages.FirstOrDefaultAsync(p => p.Id == Id);
         if (_package is null) return;
 
+        _executionMode = _package.ExecutionMode.ToString();
+        _intervalMinutes = _package.IntervalMinutes > 0 ? _package.IntervalMinutes : 1440;
+
         _versions = await db.PackageVersions
             .Where(v => v.PackageId == Id)
             .OrderByDescending(v => v.CreatedAtUtc)
@@ -306,6 +346,20 @@ else
         await using var db = await DbFactory.CreateDbContextAsync();
         var p = await db.Packages.FindAsync(Id);
         if (p is not null) { p.IsEnabled = enabled; await db.SaveChangesAsync(); }
+        await LoadAsync();
+    }
+
+    private async Task SaveExecution()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var p = await db.Packages.FindAsync(Id);
+        if (p is not null)
+        {
+            p.ExecutionMode = Enum.Parse<ExecutionMode>(_executionMode);
+            p.IntervalMinutes = p.ExecutionMode == ExecutionMode.Interval ? Math.Max(1, _intervalMinutes) : 0;
+            await db.SaveChangesAsync();
+        }
+        _execSaved = true;
         await LoadAsync();
     }
 

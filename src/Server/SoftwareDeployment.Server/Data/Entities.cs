@@ -36,6 +36,12 @@ public sealed class PackageEntity
     public bool IsEnabled { get; set; } = true;
     public DateTime CreatedAtUtc { get; set; }
 
+    /// <summary>How often this package is deployed (once / every poll / interval).</summary>
+    public ExecutionMode ExecutionMode { get; set; } = ExecutionMode.OnChange;
+
+    /// <summary>Minutes between runs when <see cref="ExecutionMode"/> is Interval.</summary>
+    public int IntervalMinutes { get; set; }
+
     public ICollection<PackageVersionEntity> Versions { get; set; } = new List<PackageVersionEntity>();
     public ICollection<AssignmentEntity> Assignments { get; set; } = new List<AssignmentEntity>();
 }

@@ -18,6 +18,8 @@ public static class SchemaUpgrader
     private static readonly (string Table, string Column, string Type)[] RequiredColumns =
     {
         ("Settings", "CustomCss", "TEXT"),
+        ("Packages", "ExecutionMode", "INTEGER NOT NULL DEFAULT 0"),
+        ("Packages", "IntervalMinutes", "INTEGER NOT NULL DEFAULT 0"),
     };
 
     public static async Task EnsureAsync(DeploymentDbContext db, ILogger logger)

@@ -42,6 +42,23 @@ public enum AssignmentTargetType
     Client = 3,
 }
 
+/// <summary>How often a package is handed out to a client.</summary>
+public enum ExecutionMode
+{
+    /// <summary>Only when the installed version differs from the current one (default).</summary>
+    OnChange = 0,
+
+    /// <summary>On every poll (e.g. a recurring timesync).</summary>
+    Always = 1,
+
+    /// <summary>
+    /// When the last run on that client is longer ago than the configured interval
+    /// (also the "if last run &gt; 24h then run" window for machines that missed a
+    /// GPO/login run, e.g. VPN without WLAN at logon).
+    /// </summary>
+    Interval = 2,
+}
+
 /// <summary>Outcome of a single install attempt, reported back by the client.</summary>
 public enum InstallResultStatus
 {
