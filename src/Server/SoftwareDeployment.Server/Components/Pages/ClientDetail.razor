@@ -220,8 +220,16 @@ else
             .ToListAsync();
         _states = states.OrderBy(r => r.Name).ToList();
 
-        var forcable = await db.PackageVersions
-            .Where(v => v.IsCurrent && v.Package.IsEnabled)
+        IQueryable<PackageVersionEntity> forcableQuery = db.PackageVersions
+            .Where(v => v.IsCurrent && v.Package.IsEnabled);
+        if (!_isSuper)
+        {
+            // Group admins may only force packages that are approved or their own.
+            int uid = _uid ?? -1;
+            forcableQuery = forcableQuery.Where(v =>
+                v.Package.ApprovalStatus == PackageApprovalStatus.Approved || v.Package.OwnerUserId == uid);
+        }
+        var forcable = await forcableQuery
             .Select(v => new PackageRow(v.PackageId, v.Package.Name, v.Version))
             .ToListAsync();
         _forcable = forcable.OrderBy(p => p.Name).ToList();

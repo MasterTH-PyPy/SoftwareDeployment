@@ -1,5 +1,4 @@
 @page "/packages/{Id:int}"
-@attribute [Authorize(Roles = "SuperAdmin")]
 @rendermode InteractiveServer
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
 @inject PackageStorage Storage
@@ -8,7 +7,11 @@
 @inject Microsoft.Extensions.Options.IOptions<ServerOptions> Options
 @inject NavigationManager Nav
 
-@if (_package is null)
+@if (_denied)
+{
+    <div class="card"><h1>Kein Zugriff</h1><p>Dieses Paket gehört dir nicht und ist nicht freigegeben. <a href="/packages">Zurück</a></p></div>
+}
+else if (_package is null)
 {
     <div class="card"><p>Paket nicht gefunden. <a href="/packages">Zurück</a></p></div>
 }
@@ -19,23 +22,43 @@ else
         <a class="btn btn-sm" href="/packages">← Übersicht</a>
     </div>
 
+    @if (_package.ApprovalStatus == PackageApprovalStatus.Pending)
+    {
+        <div class="alert alert-warning">
+            Dieses Paket wartet auf die Freigabe durch einen Super-Admin. Bis dahin ist es nur
+            für dich sichtbar; auf deinen eigenen Clients kannst du es per „Force" testen.
+        </div>
+    }
+    else if (!_canEdit)
+    {
+        <div class="alert alert-info">Freigegebenes Paket – nur Ansicht.</div>
+    }
+
     <div class="card">
         <div class="field-row">
             <div class="field">
                 <label>Beschreibung</label>
                 <div class="muted">@(_package.Description ?? "—")</div>
             </div>
-            <div class="field">
-                <label>Status</label>
-                <div class="checkbox">
-                    <input type="checkbox" id="enabled" checked="@_package.IsEnabled" @onchange="ToggleEnabled" />
-                    <label for="enabled" style="margin:0;">Aktiv (wird an Clients verteilt)</label>
+            @if (_canEdit)
+            {
+                <div class="field">
+                    <label>Status</label>
+                    <div class="checkbox">
+                        <input type="checkbox" id="enabled" checked="@_package.IsEnabled" @onchange="ToggleEnabled" />
+                        <label for="enabled" style="margin:0;">Aktiv (wird an Clients verteilt)</label>
+                    </div>
                 </div>
-            </div>
+            }
         </div>
-        <button class="btn btn-danger btn-sm" @onclick="DeletePackage">Paket löschen</button>
+        @if (_canEdit)
+        {
+            <button class="btn btn-danger btn-sm" @onclick="DeletePackage">Paket löschen</button>
+        }
     </div>
 
+    @if (_canEdit)
+    {
     <!-- ---- execution mode ---- -->
     <div class="card">
         <h2>Ausführung</h2>
@@ -140,6 +163,7 @@ else
             @(_uploading ? "Wird hochgeladen…" : "Version speichern")
         </button>
     </div>
+    }
 
     <!-- ---- versions ---- -->
     <div class="card">
@@ -165,11 +189,14 @@ else
                             <td class="mono" title="@v.PayloadSha256">@Short(v.PayloadSha256)</td>
                             <td>@StatusBadge.Current(v.IsCurrent)</td>
                             <td class="actions">
-                                @if (!v.IsCurrent)
+                                @if (_canEdit)
                                 {
-                                    <button class="btn btn-sm" @onclick="() => SetCurrent(v.Id)">Aktiv setzen</button>
+                                    @if (!v.IsCurrent)
+                                    {
+                                        <button class="btn btn-sm" @onclick="() => SetCurrent(v.Id)">Aktiv setzen</button>
+                                    }
+                                    <button class="btn btn-danger btn-sm" @onclick="() => DeleteVersion(v.Id)">Löschen</button>
                                 }
-                                <button class="btn btn-danger btn-sm" @onclick="() => DeleteVersion(v.Id)">Löschen</button>
                             </td>
                         </tr>
                     }
@@ -178,6 +205,8 @@ else
         }
     </div>
 
+    @if (_isSuper)
+    {
     <!-- ---- assignments ---- -->
     <div class="card">
         <h2>Zuweisungen (@_assignments.Count)</h2>
@@ -283,10 +312,17 @@ else
             </table>
         }
     </div>
+    }
 }
 
 @code {
     [Parameter] public int Id { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private bool _isSuper;
+    private int? _uid;
+    private bool _canEdit;
+    private bool _denied;
 
     private PackageEntity? _package;
     private List<PackageVersionEntity> _versions = new();
@@ -318,13 +354,30 @@ else
     private string _searchTerm = "";
     private List<DirectoryPrincipal> _searchResults = new();
 
-    protected override async Task OnParametersSetAsync() => await LoadAsync();
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthState is not null)
+        {
+            var user = (await AuthState).User;
+            _isSuper = user.IsSuperAdmin();
+            _uid = user.UserId();
+        }
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
+        _denied = false;
         await using var db = await DbFactory.CreateDbContextAsync();
         _package = await db.Packages.FirstOrDefaultAsync(p => p.Id == Id);
         if (_package is null) return;
+
+        bool isOwner = _uid is not null && _package.OwnerUserId == _uid;
+        if (!_isSuper && !isOwner && _package.ApprovalStatus != PackageApprovalStatus.Approved)
+        {
+            _denied = true; _package = null; return; // not visible to this group-admin
+        }
+        _canEdit = _isSuper || isOwner;
 
         _executionMode = _package.ExecutionMode.ToString();
         _intervalMinutes = _package.IntervalMinutes > 0 ? _package.IntervalMinutes : 1440;
@@ -351,6 +404,7 @@ else
 
     private async Task ToggleEnabled(ChangeEventArgs e)
     {
+        if (!_canEdit) return;
         bool enabled = (bool)(e.Value ?? false);
         await using var db = await DbFactory.CreateDbContextAsync();
         var p = await db.Packages.FindAsync(Id);
@@ -360,6 +414,7 @@ else
 
     private async Task SaveExecution()
     {
+        if (!_canEdit) return;
         await using var db = await DbFactory.CreateDbContextAsync();
         var p = await db.Packages.FindAsync(Id);
         if (p is not null)
@@ -436,6 +491,7 @@ else
 
     private async Task Upload()
     {
+        if (!_canEdit) return;
         _uploadError = null;
         _uploadOk = false;
 
@@ -529,6 +585,7 @@ else
 
     private async Task SetCurrent(int versionId)
     {
+        if (!_canEdit) return;
         await using var db = await DbFactory.CreateDbContextAsync();
         await db.PackageVersions
             .Where(v => v.PackageId == Id && v.IsCurrent)
@@ -541,6 +598,7 @@ else
 
     private async Task DeleteVersion(int versionId)
     {
+        if (!_canEdit) return;
         await using var db = await DbFactory.CreateDbContextAsync();
         var v = await db.PackageVersions.FindAsync(versionId);
         if (v is not null)
@@ -554,6 +612,7 @@ else
 
     private async Task DeletePackage()
     {
+        if (!_canEdit) return;
         await using var db = await DbFactory.CreateDbContextAsync();
         var versions = await db.PackageVersions.Where(v => v.PackageId == Id).ToListAsync();
         foreach (var v in versions) Storage.Delete(v.PayloadStoredName);
@@ -564,12 +623,14 @@ else
 
     private void SearchAd()
     {
+        if (!_isSuper) return;
         var type = Enum.Parse<AssignmentTargetType>(_assignType);
         _searchResults = Ad.Search(type, _searchTerm, 50).ToList();
     }
 
     private async Task AddAssignment(DirectoryPrincipal p)
     {
+        if (!_isSuper) return;
         await using var db = await DbFactory.CreateDbContextAsync();
         if (!await db.Assignments.AnyAsync(a => a.PackageId == Id && a.TargetSid == p.Sid))
         {
@@ -588,6 +649,7 @@ else
 
     private async Task AddClientAssignment(ClientEntity c)
     {
+        if (!_isSuper) return;
         string sid = c.Id.ToString();
         await using var db = await DbFactory.CreateDbContextAsync();
         if (!await db.Assignments.AnyAsync(a => a.PackageId == Id && a.TargetSid == sid))
@@ -607,6 +669,7 @@ else
 
     private async Task RemoveAssignment(int assignmentId)
     {
+        if (!_isSuper) return;
         await using var db = await DbFactory.CreateDbContextAsync();
         var a = await db.Assignments.FindAsync(assignmentId);
         if (a is not null) { db.Assignments.Remove(a); await db.SaveChangesAsync(); }

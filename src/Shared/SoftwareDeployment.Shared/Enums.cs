@@ -96,6 +96,17 @@ public enum GroupAdminRights
     AssignAndForce = 1,
 }
 
+/// <summary>Release state of a package. Group-admin-created packages start Pending
+/// and only become usable for everyone once a Super-Admin approves them.</summary>
+public enum PackageApprovalStatus
+{
+    /// <summary>Awaiting super-admin approval; usable only by its owner.</summary>
+    Pending = 0,
+
+    /// <summary>Released: available to all admins.</summary>
+    Approved = 1,
+}
+
 /// <summary>How a web-interface account is authenticated.</summary>
 public enum AuthSource
 {

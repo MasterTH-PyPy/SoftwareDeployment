@@ -36,6 +36,15 @@ public sealed class PackageEntity
     public bool IsEnabled { get; set; } = true;
     public DateTime CreatedAtUtc { get; set; }
 
+    /// <summary>
+    /// Account that created the package. Null = created by a super-admin / system
+    /// (always global). A group-admin's packages carry their user id.
+    /// </summary>
+    public int? OwnerUserId { get; set; }
+
+    /// <summary>Release state: group-admin packages start Pending until approved.</summary>
+    public PackageApprovalStatus ApprovalStatus { get; set; } = PackageApprovalStatus.Approved;
+
     /// <summary>How often this package is deployed (once / every poll / interval).</summary>
     public ExecutionMode ExecutionMode { get; set; } = ExecutionMode.OnChange;
 
