@@ -1,5 +1,5 @@
 @page "/audit"
-@inject AuditService Audit
+@inject AuditService AuditSvc
 
 <h1>Audit</h1>
 
@@ -34,5 +34,5 @@
 @code {
     private List<AuditLogEntity> _rows = new();
 
-    protected override async Task OnInitializedAsync() => _rows = await Audit.RecentAsync(300);
+    protected override async Task OnInitializedAsync() => _rows = await AuditSvc.RecentAsync(300);
 }

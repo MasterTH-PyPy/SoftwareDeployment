@@ -1,6 +1,6 @@
 @page "/users"
 @rendermode InteractiveServer
-@inject UserService Users
+@inject UserService UsersSvc
 @inject AuditService Audit
 
 <h1>Benutzer</h1>
@@ -157,7 +157,7 @@
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
-    private async Task LoadAsync() => _users = await Users.ListAsync();
+    private async Task LoadAsync() => _users = await UsersSvc.ListAsync();
 
     private async Task CreateUser()
     {
@@ -174,7 +174,7 @@
             return;
         }
 
-        var created = await Users.CreateAsync(username, _newDisplayName, _newPassword, _newRole);
+        var created = await UsersSvc.CreateAsync(username, _newDisplayName, _newPassword, _newRole);
         if (created is null)
         {
             _createOk = false; _createMsg = "Diesen Benutzernamen gibt es bereits.";
@@ -206,7 +206,7 @@
             _resetMsg = "Das Kennwort muss mindestens 10 Zeichen haben.";
             return;
         }
-        await Users.SetPasswordAsync(_resetId.Value, _resetPassword);
+        await UsersSvc.SetPasswordAsync(_resetId.Value, _resetPassword);
         await Audit.LogAsync("Kennwort zurückgesetzt", _resetName);
         CancelReset();
         await LoadAsync();
@@ -215,7 +215,7 @@
     private async Task SetActive(int id, bool active)
     {
         string name = _users.FirstOrDefault(u => u.Id == id)?.Username ?? "";
-        await Users.SetActiveAsync(id, active);
+        await UsersSvc.SetActiveAsync(id, active);
         await Audit.LogAsync(active ? "Benutzer aktiviert" : "Benutzer deaktiviert", name);
         await LoadAsync();
     }
@@ -224,7 +224,7 @@
     {
         if (!Enum.TryParse<UserRole>(e.Value?.ToString(), out var role)) return;
         string name = _users.FirstOrDefault(u => u.Id == id)?.Username ?? "";
-        await Users.SetRoleAsync(id, role);
+        await UsersSvc.SetRoleAsync(id, role);
         await Audit.LogAsync("Benutzerrolle geändert", name, role.ToString());
         await LoadAsync();
     }
@@ -232,7 +232,7 @@
     private async Task Delete(int id, string name)
     {
         _confirmDeleteId = null;
-        if (await Users.DeleteAsync(id))
+        if (await UsersSvc.DeleteAsync(id))
             await Audit.LogAsync("Benutzer gelöscht", name);
         await LoadAsync();
     }
