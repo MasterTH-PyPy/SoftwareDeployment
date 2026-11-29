@@ -1,6 +1,7 @@
 @page "/"
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
 @inject IDirectoryService Ad
+@inject NavigationManager Nav
 
 <h1>Dashboard</h1>
 
@@ -94,8 +95,18 @@
 
     private sealed record Row(DateTime ReportedAtUtc, string Machine, string PackageName, string Version, InstallResultStatus Status);
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
+        // The dashboard shows global figures, so it is super-admin only; group admins
+        // start on their (scoped) client list instead.
+        if (AuthState is not null && !(await AuthState).User.IsSuperAdmin())
+        {
+            Nav.NavigateTo("/clients");
+            return;
+        }
+
         await using var db = await DbFactory.CreateDbContextAsync();
 
         _clientsTotal = await db.Clients.CountAsync();

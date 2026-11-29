@@ -1,4 +1,5 @@
 @page "/packages"
+@attribute [Authorize(Roles = "SuperAdmin")]
 @rendermode InteractiveServer
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
 @inject NavigationManager Nav

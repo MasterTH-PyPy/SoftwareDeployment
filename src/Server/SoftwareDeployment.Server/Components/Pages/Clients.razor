@@ -1,11 +1,12 @@
 @page "/clients"
 @rendermode InteractiveServer
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
+@inject GroupService Groups
 @inject AuditService Audit
 
 <h1>Clients</h1>
 
-@if (_pending.Count > 0)
+@if (_isSuper && _pending.Count > 0)
 {
     <div class="card">
         <h2>Freigabe ausstehend (@_pending.Count)</h2>
@@ -55,15 +56,18 @@
                         <td class="mono">@LastSeen(c.LastSeenUtc)</td>
                         <td class="mono">@c.AgentVersion</td>
                         <td class="actions">
-                            @if (c.Status != ClientApprovalStatus.Approved)
+                            @if (_isSuper)
                             {
-                                <button class="btn btn-success btn-sm" @onclick="() => SetStatus(c.Id, ClientApprovalStatus.Approved)">Freigeben</button>
+                                @if (c.Status != ClientApprovalStatus.Approved)
+                                {
+                                    <button class="btn btn-success btn-sm" @onclick="() => SetStatus(c.Id, ClientApprovalStatus.Approved)">Freigeben</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm" @onclick="() => SetStatus(c.Id, ClientApprovalStatus.Rejected)">Sperren</button>
+                                }
+                                <button class="btn btn-danger btn-sm" @onclick="() => Delete(c.Id)">Entfernen</button>
                             }
-                            else
-                            {
-                                <button class="btn btn-sm" @onclick="() => SetStatus(c.Id, ClientApprovalStatus.Rejected)">Sperren</button>
-                            }
-                            <button class="btn btn-danger btn-sm" @onclick="() => Delete(c.Id)">Entfernen</button>
                         </td>
                     </tr>
                 }
@@ -73,20 +77,47 @@
 </div>
 
 @code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
     private List<ClientEntity> _all = new();
     private List<ClientEntity> _pending = new();
+    private bool _isSuper;
+    private int? _uid;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is not null)
+        {
+            var user = (await AuthState).User;
+            _isSuper = user.IsSuperAdmin();
+            _uid = user.UserId();
+        }
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
         await using var db = await DbFactory.CreateDbContextAsync();
-        _all = await db.Clients.OrderBy(c => c.MachineName).ToListAsync();
-        _pending = _all.Where(c => c.Status == ClientApprovalStatus.Pending).ToList();
+        List<ClientEntity> all = await db.Clients.OrderBy(c => c.MachineName).ToListAsync();
+
+        if (_isSuper)
+        {
+            _all = all;
+            _pending = all.Where(c => c.Status == ClientApprovalStatus.Pending).ToList();
+        }
+        else
+        {
+            // Group admins see only the clients in their assigned groups; client
+            // enrollment approval stays a super-admin task.
+            HashSet<Guid> visible = _uid is null ? new() : await Groups.VisibleClientIdsForUserAsync(_uid.Value);
+            _all = all.Where(c => visible.Contains(c.Id)).ToList();
+            _pending = new();
+        }
     }
 
     private async Task SetStatus(Guid id, ClientApprovalStatus status)
     {
+        if (!_isSuper) return; // approval/blocking is super-admin only
         string machine = "";
         await using (var db = await DbFactory.CreateDbContextAsync())
         {
@@ -99,6 +130,7 @@
 
     private async Task Delete(Guid id)
     {
+        if (!_isSuper) return; // removing clients is super-admin only
         string machine = "";
         await using (var db = await DbFactory.CreateDbContextAsync())
         {

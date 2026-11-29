@@ -1,9 +1,14 @@
 @page "/clients/{Id:guid}"
 @rendermode InteractiveServer
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
+@inject GroupService Groups
 @inject AuditService Audit
 
-@if (_client is null)
+@if (_denied)
+{
+    <div class="card"><h1>Kein Zugriff</h1><p>Dieser Client gehört zu keiner deiner Gruppen. <a href="/clients">Zurück</a></p></div>
+}
+else if (_client is null)
 {
     <div class="card"><p>Client nicht gefunden. <a href="/clients">Zurück</a></p></div>
 }
@@ -64,9 +69,12 @@ else
                                 @if (s.ForceRequested)
                                 {
                                     <span class="badge badge-running">Force angefordert</span>
-                                    <button class="btn btn-sm" @onclick="() => CancelForce(s.PackageId)">Abbrechen</button>
+                                    @if (_canForce)
+                                    {
+                                        <button class="btn btn-sm" @onclick="() => CancelForce(s.PackageId)">Abbrechen</button>
+                                    }
                                 }
-                                else
+                                else if (_canForce)
                                 {
                                     <button class="btn btn-sm btn-danger" @onclick="() => Force(s.PackageId)">Force</button>
                                 }
@@ -82,6 +90,8 @@ else
         </p>
     </div>
 
+    @if (_canForce)
+    {
     <div class="card">
         <h2>Paket forcieren</h2>
         @if (_forcable.Count == 0)
@@ -111,6 +121,7 @@ else
             <div class="alert alert-success">@_forceMsg</div>
         }
     </div>
+    }
 
     <div class="card">
         <h2>Protokoll (letzte @_logs.Count)</h2>
@@ -145,6 +156,7 @@ else
 
 @code {
     [Parameter] public Guid Id { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
     private ClientEntity? _client;
     private List<StateRow> _states = new();
@@ -153,16 +165,44 @@ else
     private int _forcePackageId;
     private string? _forceMsg;
 
+    private bool _isSuper;
+    private int? _uid;
+    private bool _canForce;
+    private bool _denied;
+
     private sealed record StateRow(int PackageId, string Name, string Version, string CurrentVersion, InstallResultStatus Status, DateTime UpdatedUtc, bool ForceRequested);
     private sealed record PackageRow(int Id, string Name, string Version);
 
-    protected override async Task OnParametersSetAsync() => await LoadAsync();
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthState is not null)
+        {
+            var user = (await AuthState).User;
+            _isSuper = user.IsSuperAdmin();
+            _uid = user.UserId();
+        }
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
+        _denied = false;
         await using var db = await DbFactory.CreateDbContextAsync();
         _client = await db.Clients.FirstOrDefaultAsync(c => c.Id == Id);
         if (_client is null) return;
+
+        if (_isSuper)
+        {
+            _canForce = true;
+        }
+        else
+        {
+            // Group admins may only open clients inside their groups; forcing needs
+            // the "Zuweisen/Forcieren" right.
+            GroupAdminRights? rights = _uid is null ? null : await Groups.RightsForClientAsync(_uid.Value, Id);
+            if (rights is null) { _denied = true; _client = null; return; }
+            _canForce = rights == GroupAdminRights.AssignAndForce;
+        }
 
         _logs = await db.InstallLogs
             .Where(l => l.ClientId == Id)
@@ -189,6 +229,7 @@ else
 
     private async Task Force(int packageId)
     {
+        if (!_canForce) return;
         await using var db = await DbFactory.CreateDbContextAsync();
         var state = await db.ClientPackageStates
             .FirstOrDefaultAsync(s => s.ClientId == Id && s.PackageId == packageId);
@@ -211,6 +252,7 @@ else
 
     private async Task CancelForce(int packageId)
     {
+        if (!_canForce) return;
         await using var db = await DbFactory.CreateDbContextAsync();
         var state = await db.ClientPackageStates
             .FirstOrDefaultAsync(s => s.ClientId == Id && s.PackageId == packageId);
