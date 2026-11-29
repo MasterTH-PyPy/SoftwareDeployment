@@ -150,6 +150,32 @@ public sealed class AuditLogEntity
     public string? Detail { get; set; }
 }
 
+/// <summary>A web-interface account. The built-in "admin" account is a SuperAdmin
+/// and is kept in sync with the bootstrap admin password.</summary>
+public sealed class AppUserEntity
+{
+    public int Id { get; set; }
+
+    /// <summary>Login name, unique, case-insensitive.</summary>
+    public string Username { get; set; } = string.Empty;
+
+    /// <summary>Friendly name shown in the UI; falls back to the username.</summary>
+    public string DisplayName { get; set; } = string.Empty;
+
+    /// <summary>Salted PBKDF2 hash of the account password.</summary>
+    public string PasswordHash { get; set; } = string.Empty;
+
+    public UserRole Role { get; set; } = UserRole.GroupAdmin;
+
+    public bool IsActive { get; set; } = true;
+
+    /// <summary>True for the protected, undeletable built-in "admin" account.</summary>
+    public bool IsBuiltIn { get; set; }
+
+    public DateTime CreatedUtc { get; set; }
+    public DateTime? LastLoginUtc { get; set; }
+}
+
 /// <summary>Single-row table holding global server configuration.</summary>
 public sealed class SettingsEntity
 {

@@ -135,26 +135,41 @@
 </div>
 
 <div class="card">
-    <h2>Administrator-Kennwort ändern</h2>
-    <div class="field-row">
-        <div class="field">
-            <label>Aktuelles Kennwort</label>
-            <input type="password" @bind="_oldPw" />
-        </div>
-        <div class="field">
-            <label>Neues Kennwort</label>
-            <input type="password" @bind="_newPw" />
-        </div>
-        <div class="field">
-            <label>Bestätigen</label>
-            <input type="password" @bind="_confirmPw" />
-        </div>
-    </div>
-    @if (_pwMessage is not null)
+    <h2>Eigenes Kennwort ändern</h2>
+    @if (Pw == "ok")
     {
-        <div class="alert @(_pwOk ? "alert-success" : "alert-danger")">@_pwMessage</div>
+        <div class="alert alert-success">Kennwort geändert.</div>
     }
-    <button class="btn btn-primary" @onclick="ChangePassword">Kennwort ändern</button>
+    else if (Pw == "wrong")
+    {
+        <div class="alert alert-danger">Aktuelles Kennwort ist falsch.</div>
+    }
+    else if (Pw == "invalid")
+    {
+        <div class="alert alert-danger">Das neue Kennwort muss mindestens 10 Zeichen haben und übereinstimmen.</div>
+    }
+    else if (Pw == "error")
+    {
+        <div class="alert alert-danger">Kennwort konnte nicht geändert werden.</div>
+    }
+    @* Plain form post: identifies the signed-in user server-side and verifies the old password. *@
+    <form method="post" action="/account/password">
+        <div class="field-row">
+            <div class="field">
+                <label for="old">Aktuelles Kennwort</label>
+                <input type="password" id="old" name="old" autocomplete="current-password" required />
+            </div>
+            <div class="field">
+                <label for="new">Neues Kennwort</label>
+                <input type="password" id="new" name="new" autocomplete="new-password" required />
+            </div>
+            <div class="field">
+                <label for="confirm">Bestätigen</label>
+                <input type="password" id="confirm" name="confirm" autocomplete="new-password" required />
+            </div>
+        </div>
+        <button type="submit" class="btn btn-primary">Kennwort ändern</button>
+    </form>
 </div>
 
 <div class="card">
@@ -175,6 +190,8 @@
 </div>
 
 @code {
+    [SupplyParameterFromQuery] public string? Pw { get; set; }
+
     private int _pollInterval = 300;
     private bool _autoApprove;
     private string _orgName = "Software Deployment";
@@ -194,10 +211,6 @@
 
     private string _enrollmentKey = "";
     private bool _keyRegenerated;
-
-    private string _oldPw = "", _newPw = "", _confirmPw = "";
-    private string? _pwMessage;
-    private bool _pwOk;
 
     protected override async Task OnInitializedAsync()
     {
@@ -339,29 +352,5 @@
         _enrollmentKey = await SettingsSvc.RegenerateEnrollmentKeyAsync();
         _keyRegenerated = true;
         await Audit.LogAsync("Installationsschlüssel neu erzeugt");
-    }
-
-    private async Task ChangePassword()
-    {
-        _pwMessage = null;
-        if (!await SettingsSvc.VerifyAdminPasswordAsync(_oldPw))
-        {
-            _pwOk = false; _pwMessage = "Aktuelles Kennwort ist falsch.";
-            return;
-        }
-        if (_newPw.Length < 10)
-        {
-            _pwOk = false; _pwMessage = "Das neue Kennwort muss mindestens 10 Zeichen haben.";
-            return;
-        }
-        if (_newPw != _confirmPw)
-        {
-            _pwOk = false; _pwMessage = "Die neuen Kennwörter stimmen nicht überein.";
-            return;
-        }
-        await SettingsSvc.SetAdminPasswordAsync(_newPw);
-        _oldPw = _newPw = _confirmPw = "";
-        _pwOk = true; _pwMessage = "Kennwort geändert.";
-        await Audit.LogAsync("Admin-Kennwort geändert");
     }
 }

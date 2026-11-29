@@ -48,6 +48,7 @@ builder.Services.AddSingleton<BrandingService>();
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<DeploymentService>();
 builder.Services.AddScoped<AuditService>();
+builder.Services.AddScoped<UserService>();
 
 // ---- authentication (admin web interface) ----------------------------------
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -119,6 +120,17 @@ app.Use(async (ctx, next) =>
     {
         string returnUrl = Uri.EscapeDataString(p + ctx.Request.QueryString);
         ctx.Response.Redirect($"/account/login?returnUrl={returnUrl}");
+        return;
+    }
+
+    // Interim (stage 2a): group-scoped administrators can sign in, but the group
+    // scoping that limits what they may see is not wired yet. Until then, keep them
+    // out of the full admin UI and show a short notice instead of exposing everything.
+    if (!isPublic
+        && ctx.User.Identity?.IsAuthenticated == true
+        && !ctx.User.IsInRole(nameof(SoftwareDeployment.Shared.UserRole.SuperAdmin)))
+    {
+        ctx.Response.Redirect("/account/pending");
         return;
     }
 

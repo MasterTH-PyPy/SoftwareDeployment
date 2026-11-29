@@ -1,0 +1,239 @@
+@page "/users"
+@rendermode InteractiveServer
+@inject UserService Users
+@inject AuditService Audit
+
+<h1>Benutzer</h1>
+
+<div class="card">
+    <h2>Benutzer anlegen</h2>
+    <div class="field-row">
+        <div class="field">
+            <label>Benutzername</label>
+            <input type="text" @bind="_newUsername" placeholder="z. B. m.mustermann" />
+        </div>
+        <div class="field">
+            <label>Anzeigename</label>
+            <input type="text" @bind="_newDisplayName" placeholder="Max Mustermann" />
+        </div>
+        <div class="field">
+            <label>Kennwort</label>
+            <input type="password" @bind="_newPassword" autocomplete="new-password" />
+        </div>
+        <div class="field">
+            <label>Rolle</label>
+            <select @bind="_newRole">
+                <option value="@UserRole.GroupAdmin">Gruppen-Admin</option>
+                <option value="@UserRole.SuperAdmin">Super-Admin</option>
+            </select>
+        </div>
+    </div>
+    @if (_createMsg is not null)
+    {
+        <div class="alert @(_createOk ? "alert-success" : "alert-danger")">@_createMsg</div>
+    }
+    <button class="btn btn-primary" @onclick="CreateUser">Anlegen</button>
+    <p class="muted" style="margin-top:.5rem;">
+        Gruppen-Admins sehen die Oberfläche erst, wenn ihnen Gruppen zugewiesen sind
+        (Gruppenverwaltung folgt). Super-Admins haben vollen Zugriff.
+    </p>
+</div>
+
+@if (_resetId is not null)
+{
+    <div class="card">
+        <h2>Kennwort zurücksetzen – @_resetName</h2>
+        <div class="field-row">
+            <div class="field">
+                <label>Neues Kennwort (mind. 10 Zeichen)</label>
+                <input type="password" @bind="_resetPassword" autocomplete="new-password" />
+            </div>
+        </div>
+        @if (_resetMsg is not null)
+        {
+            <div class="alert alert-danger">@_resetMsg</div>
+        }
+        <div class="actions">
+            <button class="btn btn-primary btn-sm" @onclick="SaveReset">Speichern</button>
+            <button class="btn btn-sm" @onclick="CancelReset">Abbrechen</button>
+        </div>
+    </div>
+}
+
+<div class="card">
+    <h2>Konten (@_users.Count)</h2>
+    @if (_users.Count == 0)
+    {
+        <div class="table-empty">Noch keine Benutzer.</div>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr><th>Benutzer</th><th>Rolle</th><th>Status</th><th>Letzte Anmeldung</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var u in _users)
+                {
+                    <tr>
+                        <td>
+                            <strong>@u.Username</strong>
+                            @if (u.IsBuiltIn)
+                            {
+                                <span class="badge badge-muted">eingebaut</span>
+                            }
+                            <br /><span class="muted">@u.DisplayName</span>
+                        </td>
+                        <td>
+                            @if (u.IsBuiltIn)
+                            {
+                                <span class="badge badge-approved">Super-Admin</span>
+                            }
+                            else
+                            {
+                                <select @onchange="e => ChangeRole(u.Id, e)">
+                                    <option value="@UserRole.GroupAdmin" selected="@(u.Role == UserRole.GroupAdmin)">Gruppen-Admin</option>
+                                    <option value="@UserRole.SuperAdmin" selected="@(u.Role == UserRole.SuperAdmin)">Super-Admin</option>
+                                </select>
+                            }
+                        </td>
+                        <td>
+                            @if (u.IsActive)
+                            {
+                                <span class="badge badge-approved">aktiv</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-failed">deaktiviert</span>
+                            }
+                        </td>
+                        <td class="mono">@(u.LastLoginUtc is null ? "—" : Fmt.Local(u.LastLoginUtc.Value, "dd.MM.yy HH:mm"))</td>
+                        <td class="actions">
+                            <button class="btn btn-sm" @onclick="() => BeginReset(u.Id, u.Username)">Kennwort</button>
+                            @if (!u.IsBuiltIn)
+                            {
+                                @if (u.IsActive)
+                                {
+                                    <button class="btn btn-sm" @onclick="() => SetActive(u.Id, false)">Deaktivieren</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-success btn-sm" @onclick="() => SetActive(u.Id, true)">Aktivieren</button>
+                                }
+                                @if (_confirmDeleteId == u.Id)
+                                {
+                                    <button class="btn btn-danger btn-sm" @onclick="() => Delete(u.Id, u.Username)">Wirklich löschen?</button>
+                                    <button class="btn btn-sm" @onclick="() => _confirmDeleteId = null">Nein</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-danger btn-sm" @onclick="() => _confirmDeleteId = u.Id">Löschen</button>
+                                }
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    private List<AppUserEntity> _users = new();
+
+    private string _newUsername = "";
+    private string _newDisplayName = "";
+    private string _newPassword = "";
+    private UserRole _newRole = UserRole.GroupAdmin;
+    private string? _createMsg;
+    private bool _createOk;
+
+    private int? _resetId;
+    private string _resetName = "";
+    private string _resetPassword = "";
+    private string? _resetMsg;
+
+    private int? _confirmDeleteId;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync() => _users = await Users.ListAsync();
+
+    private async Task CreateUser()
+    {
+        _createMsg = null;
+        string username = _newUsername.Trim();
+        if (username.Length < 2)
+        {
+            _createOk = false; _createMsg = "Bitte einen Benutzernamen angeben.";
+            return;
+        }
+        if (_newPassword.Length < 10)
+        {
+            _createOk = false; _createMsg = "Das Kennwort muss mindestens 10 Zeichen haben.";
+            return;
+        }
+
+        var created = await Users.CreateAsync(username, _newDisplayName, _newPassword, _newRole);
+        if (created is null)
+        {
+            _createOk = false; _createMsg = "Diesen Benutzernamen gibt es bereits.";
+            return;
+        }
+
+        await Audit.LogAsync("Benutzer angelegt", created.Username, _newRole.ToString());
+        _newUsername = _newDisplayName = _newPassword = "";
+        _newRole = UserRole.GroupAdmin;
+        _createOk = true; _createMsg = "Benutzer angelegt.";
+        await LoadAsync();
+    }
+
+    private void BeginReset(int id, string name)
+    {
+        _resetId = id; _resetName = name; _resetPassword = ""; _resetMsg = null;
+    }
+
+    private void CancelReset()
+    {
+        _resetId = null; _resetPassword = ""; _resetMsg = null;
+    }
+
+    private async Task SaveReset()
+    {
+        if (_resetId is null) return;
+        if (_resetPassword.Length < 10)
+        {
+            _resetMsg = "Das Kennwort muss mindestens 10 Zeichen haben.";
+            return;
+        }
+        await Users.SetPasswordAsync(_resetId.Value, _resetPassword);
+        await Audit.LogAsync("Kennwort zurückgesetzt", _resetName);
+        CancelReset();
+        await LoadAsync();
+    }
+
+    private async Task SetActive(int id, bool active)
+    {
+        string name = _users.FirstOrDefault(u => u.Id == id)?.Username ?? "";
+        await Users.SetActiveAsync(id, active);
+        await Audit.LogAsync(active ? "Benutzer aktiviert" : "Benutzer deaktiviert", name);
+        await LoadAsync();
+    }
+
+    private async Task ChangeRole(int id, ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<UserRole>(e.Value?.ToString(), out var role)) return;
+        string name = _users.FirstOrDefault(u => u.Id == id)?.Username ?? "";
+        await Users.SetRoleAsync(id, role);
+        await Audit.LogAsync("Benutzerrolle geändert", name, role.ToString());
+        await LoadAsync();
+    }
+
+    private async Task Delete(int id, string name)
+    {
+        _confirmDeleteId = null;
+        if (await Users.DeleteAsync(id))
+            await Audit.LogAsync("Benutzer gelöscht", name);
+        await LoadAsync();
+    }
+}

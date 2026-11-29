@@ -34,31 +34,40 @@ public static class DbInitializer
         var settings = sp.GetRequiredService<SettingsService>();
         await settings.GetAsync(); // ensures settings row + enrollment key
 
-        await ApplyBootstrapSecretsAsync(env, settings, factory, logger);
+        bool bootstrapAdvanced = await ApplyBootstrapSecretsAsync(env, settings, factory, logger);
 
-        bool hasPassword = await settings.HasAdminPasswordAsync();
-        if (!hasPassword)
+        // Mirror the single-admin password into the Users table. The built-in "admin"
+        // SuperAdmin is seeded from it; a fresh console password (revision bumped) is
+        // pushed onto that account so the console reset path keeps working.
+        var users = sp.GetRequiredService<UserService>();
+        string? adminHash = await settings.GetAdminPasswordHashAsync();
+        await users.EnsureBuiltInAdminAsync(adminHash);
+        if (bootstrapAdvanced && !string.IsNullOrEmpty(adminHash))
+            await users.SyncBuiltInAdminPasswordAsync(adminHash);
+
+        if (!await users.AnyUsersAsync())
         {
             logger.LogWarning(
-                "No admin password is set yet. Open the web interface to set one on first run, " +
-                "or configure it with the server console.");
+                "No web-interface user exists yet. Open the web interface to create the first " +
+                "administrator on first run, or configure the admin password with the server console.");
         }
     }
 
-    private static async Task ApplyBootstrapSecretsAsync(
+    /// <returns>True when a newer bootstrap revision was applied this run.</returns>
+    private static async Task<bool> ApplyBootstrapSecretsAsync(
         IHostEnvironment env,
         SettingsService settings,
         IDbContextFactory<DeploymentDbContext> factory,
         ILogger logger)
     {
         string path = Path.Combine(env.ContentRootPath, BootstrapSecrets.FileName);
-        if (!File.Exists(path)) return;
+        if (!File.Exists(path)) return false;
 
         try
         {
             BootstrapSecrets? secrets = JsonSerializer.Deserialize<BootstrapSecrets>(
                 await File.ReadAllTextAsync(path));
-            if (secrets?.AdminPasswordHash is null) return;
+            if (secrets?.AdminPasswordHash is null) return false;
 
             await using DeploymentDbContext db = await factory.CreateDbContextAsync();
             SettingsEntity s = await db.Settings.FirstAsync();
@@ -71,11 +80,13 @@ public static class DbInitializer
                 logger.LogInformation(
                     "Applied admin password from {File} (revision {Rev}).",
                     BootstrapSecrets.FileName, secrets.Revision);
+                return true;
             }
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to apply bootstrap secrets from {File}.", path);
         }
+        return false;
     }
 }

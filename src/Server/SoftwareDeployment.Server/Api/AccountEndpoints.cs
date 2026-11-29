@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using SoftwareDeployment.Server.Data;
 using SoftwareDeployment.Server.Services;
+using SoftwareDeployment.Shared;
 
 namespace SoftwareDeployment.Server.Api;
 
@@ -9,7 +11,8 @@ namespace SoftwareDeployment.Server.Api;
 /// cookie is written on a normal HTTP response.</summary>
 public static class AccountEndpoints
 {
-    public const string AdminRole = "Administrator";
+    /// <summary>Custom claim carrying the numeric user id (for group scoping).</summary>
+    public const string UserIdClaim = "sd:uid";
 
     public static void MapAccountEndpoints(this IEndpointRouteBuilder app)
     {
@@ -19,41 +22,73 @@ public static class AccountEndpoints
         // handler lives on a distinct path to avoid an ambiguous endpoint match.
         group.MapPost("/authenticate", LoginAsync).DisableAntiforgery();
         group.MapPost("/set-initial-password", SetInitialPasswordAsync).DisableAntiforgery();
+        group.MapPost("/password", ChangeOwnPasswordAsync).DisableAntiforgery();
         group.MapGet("/logout", LogoutAsync);
         group.MapPost("/logout", LogoutAsync);
     }
 
-    private static async Task<IResult> LoginAsync(HttpContext http, SettingsService settings, AuditService audit)
+    /// <summary>Lets the signed-in user change their own password (verifies the old one).</summary>
+    private static async Task<IResult> ChangeOwnPasswordAsync(HttpContext http, UserService users, AuditService audit)
+    {
+        if (http.User.Identity?.IsAuthenticated != true)
+            return Results.Redirect("/account/login");
+
+        if (!int.TryParse(http.User.FindFirst(UserIdClaim)?.Value, out int uid))
+            return Results.Redirect("/settings?pw=error");
+
+        IFormCollection form = await http.Request.ReadFormAsync();
+        string oldPw = form["old"].ToString();
+        string newPw = form["new"].ToString();
+        string confirm = form["confirm"].ToString();
+
+        AppUserEntity? me = await users.GetAsync(uid);
+        if (me is null) return Results.Redirect("/account/login");
+
+        if (newPw.Length < 10 || newPw != confirm)
+            return Results.Redirect("/settings?pw=invalid");
+
+        if (!await users.CheckPasswordAsync(uid, oldPw))
+            return Results.Redirect("/settings?pw=wrong");
+
+        await users.SetPasswordAsync(uid, newPw);
+        await audit.LogAsync("Eigenes Kennwort geändert", me.Username, null, me.Username);
+        return Results.Redirect("/settings?pw=ok");
+    }
+
+    private static async Task<IResult> LoginAsync(HttpContext http, UserService users, AuditService audit)
     {
         string source = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
         if (LoginThrottle.IsLocked(source, out TimeSpan remaining))
         {
-            await audit.LogAsync("Anmeldung gesperrt", null, $"Zu viele Fehlversuche, Sperre aktiv", source);
+            await audit.LogAsync("Anmeldung gesperrt", null, "Zu viele Fehlversuche, Sperre aktiv", source);
             return Results.Redirect($"/account/login?error=locked&min={Math.Ceiling(remaining.TotalMinutes)}");
         }
 
         IFormCollection form = await http.Request.ReadFormAsync();
+        string username = form["username"].ToString();
         string password = form["password"].ToString();
         string returnUrl = SafeReturnUrl(form["returnUrl"].ToString());
 
-        if (!await settings.VerifyAdminPasswordAsync(password))
+        AppUserEntity? user = await users.VerifyAsync(username, password);
+        if (user is null)
         {
             LoginThrottle.RegisterFailure(source);
-            await audit.LogAsync("Anmeldung fehlgeschlagen", null, "Falsches Kennwort", source);
+            await audit.LogAsync("Anmeldung fehlgeschlagen", UserService.Normalize(username),
+                "Falscher Benutzername oder Kennwort (oder Konto deaktiviert)", source);
             return Results.Redirect("/account/login?error=1&returnUrl=" + Uri.EscapeDataString(returnUrl));
         }
 
         LoginThrottle.Reset(source);
-        await SignInAsync(http);
-        await audit.LogAsync("Anmeldung erfolgreich", null, null, source);
+        await SignInAsync(http, user);
+        await audit.LogAsync("Anmeldung erfolgreich", null, user.Role.ToString(), user.Username);
         return Results.Redirect(returnUrl);
     }
 
-    private static async Task<IResult> SetInitialPasswordAsync(HttpContext http, SettingsService settings, AuditService audit)
+    private static async Task<IResult> SetInitialPasswordAsync(HttpContext http, UserService users, AuditService audit)
     {
-        // Only valid during first run, before any password exists.
-        if (await settings.HasAdminPasswordAsync())
+        // Only valid during first run, before any account exists.
+        if (await users.AnyUsersAsync())
             return Results.Redirect("/account/login");
 
         IFormCollection form = await http.Request.ReadFormAsync();
@@ -63,9 +98,15 @@ public static class AccountEndpoints
         if (password.Length < 10 || password != confirm)
             return Results.Redirect("/account/login?error=2");
 
-        await settings.SetAdminPasswordAsync(password);
-        await SignInAsync(http);
-        await audit.LogAsync("Admin-Kennwort initial gesetzt", null, null,
+        // The first account is the built-in "admin" SuperAdmin.
+        AppUserEntity? admin = await users.CreateAsync(
+            UserService.BuiltInAdmin, "Administrator", password, UserRole.SuperAdmin);
+        if (admin is null) return Results.Redirect("/account/login");
+        await users.MarkBuiltInAsync(admin.Id);
+
+        admin = await users.FindByNameAsync(UserService.BuiltInAdmin) ?? admin;
+        await SignInAsync(http, admin);
+        await audit.LogAsync("Erstes Administrator-Konto angelegt", admin.Username, null,
             http.Connection.RemoteIpAddress?.ToString() ?? "unknown");
         return Results.Redirect("/");
     }
@@ -78,12 +119,13 @@ public static class AccountEndpoints
         http.Response.Redirect("/account/login");
     }
 
-    private static Task SignInAsync(HttpContext http)
+    private static Task SignInAsync(HttpContext http, AppUserEntity user)
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.Name, "Administrator"),
-            new(ClaimTypes.Role, AdminRole),
+            new(ClaimTypes.Name, string.IsNullOrWhiteSpace(user.DisplayName) ? user.Username : user.DisplayName),
+            new(ClaimTypes.Role, user.Role.ToString()),
+            new(UserIdClaim, user.Id.ToString()),
         };
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         return http.SignInAsync(
