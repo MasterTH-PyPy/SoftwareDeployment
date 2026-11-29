@@ -11,13 +11,15 @@
     <NavLink class="nav-item" href="/logs">
         <span class="nav-icon">📜</span> Protokoll
     </NavLink>
-    <NavLink class="nav-item" href="/audit">
-        <span class="nav-icon">🛡</span> Audit
-    </NavLink>
-    <NavLink class="nav-item" href="/users">
-        <span class="nav-icon">👤</span> Benutzer
-    </NavLink>
-    <NavLink class="nav-item" href="/settings">
-        <span class="nav-icon">⚙</span> Einstellungen
-    </NavLink>
+    <AuthorizeView Roles="SuperAdmin">
+        <NavLink class="nav-item" href="/audit">
+            <span class="nav-icon">🛡</span> Audit
+        </NavLink>
+        <NavLink class="nav-item" href="/users">
+            <span class="nav-icon">👤</span> Benutzer
+        </NavLink>
+        <NavLink class="nav-item" href="/settings">
+            <span class="nav-icon">⚙</span> Einstellungen
+        </NavLink>
+    </AuthorizeView>
 </nav>

@@ -14,8 +14,20 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
 {
     public const string BuiltInAdmin = "admin";
 
-    /// <summary>Normalizes a login name for storage and comparison (trim + lower).</summary>
-    public static string Normalize(string username) => (username ?? string.Empty).Trim().ToLowerInvariant();
+    /// <summary>
+    /// Normalizes a login name for storage and comparison: strips any domain
+    /// decoration (DOMAIN\user or user@domain) to the bare account name, trims and
+    /// lowercases. This keeps "DOMAIN\jdoe", "jdoe@corp" and "jdoe" one account.
+    /// </summary>
+    public static string Normalize(string username)
+    {
+        string u = (username ?? string.Empty).Trim();
+        int slash = u.IndexOf('\\');
+        if (slash >= 0) u = u[(slash + 1)..];
+        int at = u.IndexOf('@');
+        if (at >= 0) u = u[..at];
+        return u.ToLowerInvariant();
+    }
 
     public async Task<bool> AnyUsersAsync(CancellationToken ct = default)
     {
@@ -40,6 +52,46 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
         string name = Normalize(username);
         await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
         return await db.Users.FirstOrDefaultAsync(u => u.Username == name, ct);
+    }
+
+    /// <summary>
+    /// Creates or refreshes an AD-backed account on login. On create the account is
+    /// active with the resolved role; on update the role is refreshed from AD but the
+    /// local active/inactive state is left untouched (so a SuperAdmin can block a
+    /// specific AD user by deactivating them). The built-in admin is never touched.
+    /// </summary>
+    public async Task<AppUserEntity> UpsertAdUserAsync(
+        string username, UserRole role, string? displayName = null, CancellationToken ct = default)
+    {
+        string name = Normalize(username);
+        await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
+        AppUserEntity? user = await db.Users.FirstOrDefaultAsync(u => u.Username == name, ct);
+
+        if (user is null)
+        {
+            user = new AppUserEntity
+            {
+                Username = name,
+                DisplayName = string.IsNullOrWhiteSpace(displayName) ? name : displayName.Trim(),
+                PasswordHash = string.Empty,
+                AuthSource = AuthSource.ActiveDirectory,
+                Role = role,
+                IsActive = true,
+                IsBuiltIn = false,
+                CreatedUtc = DateTime.UtcNow,
+            };
+            db.Users.Add(user);
+            await db.SaveChangesAsync(ct);
+            return user;
+        }
+
+        if (user.IsBuiltIn || user.AuthSource != AuthSource.ActiveDirectory)
+            return user; // never convert the built-in admin or an existing local account
+
+        user.Role = role;
+        if (!string.IsNullOrWhiteSpace(displayName)) user.DisplayName = displayName!.Trim();
+        await db.SaveChangesAsync(ct);
+        return user;
     }
 
     /// <summary>Records a successful login timestamp.</summary>

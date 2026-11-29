@@ -58,6 +58,53 @@ public sealed class WindowsDirectoryService(ILogger<WindowsDirectoryService> log
         }
     }
 
+    public bool IsUserInGroup(string username, string groupIdentifier)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(groupIdentifier)) return false;
+        string? sam = NormalizeUser(username);
+        if (string.IsNullOrEmpty(sam)) return false;
+        try
+        {
+            using var root = new DirectoryEntry("LDAP://" + DefaultNamingContext());
+            string? groupDn = ResolveGroupDn(root, groupIdentifier.Trim());
+            if (string.IsNullOrEmpty(groupDn)) return false;
+
+            using var searcher = new DirectorySearcher(root)
+            {
+                // The user, restricted to (transitive) members of the group.
+                Filter = $"(&(objectCategory=person)(objectClass=user)" +
+                         $"(sAMAccountName={EscapeFilter(sam)})" +
+                         $"(memberOf:{InChain}:={EscapeFilter(groupDn)}))",
+                SizeLimit = 1,
+            };
+            searcher.PropertiesToLoad.Add("distinguishedName");
+            return searcher.FindOne() is not null;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "AD group membership check failed for {User} in {Group}", username, groupIdentifier);
+            return false;
+        }
+    }
+
+    /// <summary>Resolve a group identifier (SID, DN, sAMAccountName or CN) to its DN.</summary>
+    private string? ResolveGroupDn(DirectoryEntry root, string identifier)
+    {
+        if (identifier.StartsWith("CN=", StringComparison.OrdinalIgnoreCase)
+            && identifier.Contains(",DC=", StringComparison.OrdinalIgnoreCase))
+            return identifier; // already a distinguishedName
+
+        string filter = identifier.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase)
+            ? $"(&(objectCategory=group)(objectSid={EscapeFilter(identifier)}))"
+            : $"(&(objectCategory=group)(|(sAMAccountName={EscapeFilter(identifier)})(cn={EscapeFilter(identifier)})))";
+
+        using var searcher = new DirectorySearcher(root) { Filter = filter, SizeLimit = 1 };
+        searcher.PropertiesToLoad.Add("distinguishedName");
+        SearchResult? hit = searcher.FindOne();
+        return hit is null ? null : ReadString(hit, "distinguishedName");
+    }
+
     public IReadOnlyList<DirectoryPrincipal> Search(AssignmentTargetType kind, string? filter, int max = 100)
     {
         var results = new List<DirectoryPrincipal>();

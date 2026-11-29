@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.EntityFrameworkCore;
 using SoftwareDeployment.Server;
 using SoftwareDeployment.Server.Api;
@@ -49,6 +50,7 @@ builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<DeploymentService>();
 builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<AdLoginService>();
 
 // ---- authentication (admin web interface) ----------------------------------
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -69,6 +71,12 @@ builder.Services.AddAuthorization();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents()
     .AddHubOptions(o => o.MaximumReceiveMessageSize = 16L * 1024 * 1024); // room for file chunks
+
+// Flow the login cookie's identity (and role) into interactive Blazor circuits so
+// pages can scope what a user sees. Enables <AuthorizeView> and the cascading
+// Task<AuthenticationState>.
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddScoped<AuthenticationStateProvider, ServerAuthStateProvider>();
 
 builder.WebHost.ConfigureKestrel(k =>
 {

@@ -26,6 +26,14 @@ public interface IDirectoryService
     bool ValidateCredentials(string username, string password);
 
     /// <summary>
+    /// True if <paramref name="username"/> is a (transitive, nested) member of the
+    /// group identified by <paramref name="groupIdentifier"/> — a sAMAccountName, CN,
+    /// distinguishedName or SID string. Returns false when AD is unavailable or there
+    /// is no match. Never throws.
+    /// </summary>
+    bool IsUserInGroup(string username, string groupIdentifier);
+
+    /// <summary>
     /// All SIDs that apply to a client: the computer account SID + its recursive
     /// group SIDs, plus the logged-on user SID + its recursive group SIDs. These
     /// are matched against assignment SIDs to decide what the client should get.

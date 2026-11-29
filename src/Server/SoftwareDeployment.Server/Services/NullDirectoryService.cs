@@ -21,6 +21,8 @@ public sealed class NullDirectoryService : IDirectoryService
 
     public bool ValidateCredentials(string username, string password) => false;
 
+    public bool IsUserInGroup(string username, string groupIdentifier) => false;
+
     public IReadOnlyCollection<string> GetEffectiveSids(string machineName, string? userName)
         => [];
 }
