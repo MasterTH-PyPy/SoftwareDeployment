@@ -19,6 +19,13 @@ public interface IDirectoryService
     IReadOnlyList<DirectoryPrincipal> Search(AssignmentTargetType kind, string? filter, int max = 100);
 
     /// <summary>
+    /// Validates a domain user's credentials by attempting an authenticated LDAP bind
+    /// against the joined domain. Returns false when AD is unavailable or the
+    /// credentials are wrong. Never throws.
+    /// </summary>
+    bool ValidateCredentials(string username, string password);
+
+    /// <summary>
     /// All SIDs that apply to a client: the computer account SID + its recursive
     /// group SIDs, plus the logged-on user SID + its recursive group SIDs. These
     /// are matched against assignment SIDs to decide what the client should get.

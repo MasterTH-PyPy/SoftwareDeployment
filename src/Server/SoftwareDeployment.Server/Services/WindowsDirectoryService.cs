@@ -37,6 +37,27 @@ public sealed class WindowsDirectoryService(ILogger<WindowsDirectoryService> log
         }
     }
 
+    public bool ValidateCredentials(string username, string password)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password)) return false;
+        try
+        {
+            // Bind to the joined domain with the supplied credentials. Accessing a
+            // RootDSE property forces the authenticated bind, which throws on a bad
+            // password. AuthenticationTypes.Secure uses Kerberos/NTLM (no cleartext).
+            using var entry = new DirectoryEntry(
+                "LDAP://RootDSE", username, password, AuthenticationTypes.Secure);
+            _ = entry.Properties["defaultNamingContext"].Value;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug("AD credential validation failed for {User}: {Msg}", username, ex.Message);
+            return false;
+        }
+    }
+
     public IReadOnlyList<DirectoryPrincipal> Search(AssignmentTargetType kind, string? filter, int max = 100)
     {
         var results = new List<DirectoryPrincipal>();
