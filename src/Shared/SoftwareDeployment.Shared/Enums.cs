@@ -72,3 +72,26 @@ public enum InstallResultStatus
     /// <summary>Postponed because a blocking application was open on the client.</summary>
     Deferred = 5,
 }
+
+/// <summary>Role of a web-interface user.</summary>
+public enum UserRole
+{
+    /// <summary>Full access to everything, including user management.</summary>
+    SuperAdmin = 0,
+
+    /// <summary>
+    /// Scoped administrator: may only see and act on the groups assigned to them,
+    /// with the rights configured per group (see <see cref="GroupAdminRights"/>).
+    /// </summary>
+    GroupAdmin = 1,
+}
+
+/// <summary>What a group administrator is allowed to do within their groups.</summary>
+public enum GroupAdminRights
+{
+    /// <summary>May only view clients, package states and the protocol/log.</summary>
+    ReadOnly = 0,
+
+    /// <summary>May additionally assign packages to, and force them on, clients in the group.</summary>
+    AssignAndForce = 1,
+}

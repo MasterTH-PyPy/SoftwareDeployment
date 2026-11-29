@@ -12,6 +12,7 @@ public sealed class DeploymentDbContext(DbContextOptions<DeploymentDbContext> op
     public DbSet<ClientPackageStateEntity> ClientPackageStates => Set<ClientPackageStateEntity>();
     public DbSet<InstallLogEntity> InstallLogs => Set<InstallLogEntity>();
     public DbSet<AuditLogEntity> AuditLogs => Set<AuditLogEntity>();
+    public DbSet<AppUserEntity> Users => Set<AppUserEntity>();
     public DbSet<SettingsEntity> Settings => Set<SettingsEntity>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -80,6 +81,14 @@ public sealed class DeploymentDbContext(DbContextOptions<DeploymentDbContext> op
             e.HasIndex(x => x.TimestampUtc);
             e.Property(x => x.Actor).HasMaxLength(128);
             e.Property(x => x.Action).HasMaxLength(128);
+        });
+
+        b.Entity<AppUserEntity>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Username).IsUnique();
+            e.Property(x => x.Username).HasMaxLength(128).IsRequired();
+            e.Property(x => x.DisplayName).HasMaxLength(256);
         });
 
         b.Entity<SettingsEntity>(e =>

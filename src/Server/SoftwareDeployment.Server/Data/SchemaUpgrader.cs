@@ -45,6 +45,24 @@ public static class SchemaUpgrader
                 "Detail" TEXT NULL
             )
             """),
+        ("Users",
+            """
+            CREATE TABLE IF NOT EXISTS "Users" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_Users" PRIMARY KEY AUTOINCREMENT,
+                "Username" TEXT NOT NULL,
+                "DisplayName" TEXT NOT NULL,
+                "PasswordHash" TEXT NOT NULL,
+                "Role" INTEGER NOT NULL,
+                "IsActive" INTEGER NOT NULL,
+                "IsBuiltIn" INTEGER NOT NULL,
+                "CreatedUtc" TEXT NOT NULL,
+                "LastLoginUtc" TEXT NULL
+            )
+            """),
+        ("UsersUsernameIndex",
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_Users_Username" ON "Users" ("Username")
+            """),
     };
 
     public static async Task EnsureAsync(DeploymentDbContext db, ILogger logger)

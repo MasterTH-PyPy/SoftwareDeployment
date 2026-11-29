@@ -82,6 +82,13 @@ public sealed class SettingsService(
         return !string.IsNullOrEmpty(s.AdminPasswordHash);
     }
 
+    /// <summary>The stored bootstrap admin password hash (empty when none set yet).</summary>
+    public async Task<string?> GetAdminPasswordHashAsync(CancellationToken ct = default)
+    {
+        SettingsEntity s = await GetAsync(ct);
+        return s.AdminPasswordHash;
+    }
+
     public async Task SetAdminPasswordAsync(string newPassword, CancellationToken ct = default)
     {
         await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);

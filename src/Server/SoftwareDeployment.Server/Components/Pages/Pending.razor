@@ -1,0 +1,21 @@
+@page "/account/pending"
+@layout SoftwareDeployment.Server.Components.Layout.EmptyLayout
+@inject BrandingService Branding
+
+<div class="auth-card">
+    <div class="auth-brand">
+        <img src="/img/logo.svg" alt="Logo" />
+        <div class="title">@Branding.OrganizationName</div>
+        <div class="brand-sub muted">@Branding.ProductName</div>
+    </div>
+
+    <div class="alert alert-info">
+        Dein Konto ist angelegt, aber die Gruppen­freigabe ist noch nicht eingerichtet.
+        Ein Super-Administrator muss dir noch Gruppen zuweisen, bevor du Clients und
+        Pakete siehst.
+    </div>
+
+    <form method="post" action="/account/logout">
+        <button type="submit" class="btn btn-primary" style="width:100%;">Abmelden</button>
+    </form>
+</div>

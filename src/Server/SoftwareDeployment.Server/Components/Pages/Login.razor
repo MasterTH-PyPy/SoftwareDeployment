@@ -1,6 +1,6 @@
 @page "/account/login"
 @layout SoftwareDeployment.Server.Components.Layout.EmptyLayout
-@inject SettingsService Settings
+@inject UserService Users
 @inject BrandingService Branding
 
 <div class="auth-card">
@@ -10,10 +10,11 @@
         <div class="brand-sub muted">@Branding.ProductName</div>
     </div>
 
-    @if (!_hasPassword)
+    @if (!_hasUsers)
     {
         <div class="alert alert-info">
             Erstanmeldung: Bitte ein Administrator-Kennwort festlegen (mindestens 10 Zeichen).
+            Das erste Konto ist <strong>admin</strong> (Super-Administrator).
         </div>
         @if (Error == "2")
         {
@@ -35,7 +36,7 @@
     {
         @if (Error == "1")
         {
-            <div class="alert alert-danger">Kennwort falsch.</div>
+            <div class="alert alert-danger">Benutzername oder Kennwort falsch.</div>
         }
         else if (Error == "locked")
         {
@@ -44,8 +45,12 @@
         <form method="post" action="/account/authenticate">
             <input type="hidden" name="returnUrl" value="@(ReturnUrl ?? "/")" />
             <div class="field">
-                <label for="password">Administrator-Kennwort</label>
-                <input type="password" id="password" name="password" autocomplete="current-password" required autofocus />
+                <label for="username">Benutzername</label>
+                <input type="text" id="username" name="username" autocomplete="username" required autofocus />
+            </div>
+            <div class="field">
+                <label for="password">Kennwort</label>
+                <input type="password" id="password" name="password" autocomplete="current-password" required />
             </div>
             <button type="submit" class="btn btn-primary" style="width:100%;">Anmelden</button>
         </form>
@@ -57,8 +62,8 @@
     [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
     [SupplyParameterFromQuery] public string? Min { get; set; }
 
-    private bool _hasPassword;
+    private bool _hasUsers;
 
     protected override async Task OnInitializedAsync()
-        => _hasPassword = await Settings.HasAdminPasswordAsync();
+        => _hasUsers = await Users.AnyUsersAsync();
 }
