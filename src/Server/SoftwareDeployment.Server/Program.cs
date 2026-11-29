@@ -51,6 +51,7 @@ builder.Services.AddScoped<DeploymentService>();
 builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<AdLoginService>();
+builder.Services.AddScoped<GroupService>();
 
 // ---- authentication (admin web interface) ----------------------------------
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
