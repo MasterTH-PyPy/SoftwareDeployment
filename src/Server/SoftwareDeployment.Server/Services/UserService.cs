@@ -42,21 +42,14 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
         return await db.Users.FirstOrDefaultAsync(u => u.Username == name, ct);
     }
 
-    /// <summary>
-    /// Verifies credentials. Returns the account on success (and only when it is
-    /// active), otherwise null. Stamps LastLoginUtc on success.
-    /// </summary>
-    public async Task<AppUserEntity?> VerifyAsync(string username, string password, CancellationToken ct = default)
+    /// <summary>Records a successful login timestamp.</summary>
+    public async Task StampLoginAsync(int id, CancellationToken ct = default)
     {
-        string name = Normalize(username);
         await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
-        AppUserEntity? user = await db.Users.FirstOrDefaultAsync(u => u.Username == name, ct);
-        if (user is null || !user.IsActive) return null;
-        if (!PasswordHasher.Verify(password, user.PasswordHash)) return null;
-
+        AppUserEntity? user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (user is null) return;
         user.LastLoginUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
-        return user;
     }
 
     /// <summary>Verifies a password for an account without any side effects (no login stamp).</summary>
@@ -67,9 +60,14 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
         return user is not null && PasswordHasher.Verify(password, user.PasswordHash);
     }
 
-    /// <summary>Creates a new account. Returns null if the username already exists.</summary>
+    /// <summary>
+    /// Creates a new account. Returns null if the username already exists. For an
+    /// Active Directory account, pass <paramref name="authSource"/> = ActiveDirectory
+    /// and leave <paramref name="password"/> empty — no local hash is stored.
+    /// </summary>
     public async Task<AppUserEntity?> CreateAsync(
-        string username, string displayName, string password, UserRole role, CancellationToken ct = default)
+        string username, string displayName, string password, UserRole role,
+        AuthSource authSource = AuthSource.Local, CancellationToken ct = default)
     {
         string name = Normalize(username);
         await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
@@ -79,7 +77,8 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
         {
             Username = name,
             DisplayName = string.IsNullOrWhiteSpace(displayName) ? name : displayName.Trim(),
-            PasswordHash = PasswordHasher.Hash(password),
+            PasswordHash = authSource == AuthSource.Local ? PasswordHasher.Hash(password) : string.Empty,
+            AuthSource = authSource,
             Role = role,
             IsActive = true,
             IsBuiltIn = false,

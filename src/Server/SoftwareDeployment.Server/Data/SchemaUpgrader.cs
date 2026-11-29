@@ -28,6 +28,7 @@ public static class SchemaUpgrader
         ("Settings", "AgentUpdateSha256", "TEXT"),
         ("Settings", "AgentUpdateSize", "INTEGER NOT NULL DEFAULT 0"),
         ("ClientPackageStates", "ForceRequestedAtUtc", "TEXT"),
+        ("Users", "AuthSource", "INTEGER NOT NULL DEFAULT 0"),
     };
 
     /// <summary>Tables introduced after the first release; created on existing DBs.
@@ -52,6 +53,7 @@ public static class SchemaUpgrader
                 "Username" TEXT NOT NULL,
                 "DisplayName" TEXT NOT NULL,
                 "PasswordHash" TEXT NOT NULL,
+                "AuthSource" INTEGER NOT NULL DEFAULT 0,
                 "Role" INTEGER NOT NULL,
                 "IsActive" INTEGER NOT NULL,
                 "IsBuiltIn" INTEGER NOT NULL,

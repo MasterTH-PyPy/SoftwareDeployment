@@ -162,8 +162,11 @@ public sealed class AppUserEntity
     /// <summary>Friendly name shown in the UI; falls back to the username.</summary>
     public string DisplayName { get; set; } = string.Empty;
 
-    /// <summary>Salted PBKDF2 hash of the account password.</summary>
+    /// <summary>Salted PBKDF2 hash of the account password (empty for AD accounts).</summary>
     public string PasswordHash { get; set; } = string.Empty;
+
+    /// <summary>Where the password is checked: local hash or Active Directory.</summary>
+    public AuthSource AuthSource { get; set; } = AuthSource.Local;
 
     public UserRole Role { get; set; } = UserRole.GroupAdmin;
 

@@ -95,3 +95,16 @@ public enum GroupAdminRights
     /// <summary>May additionally assign packages to, and force them on, clients in the group.</summary>
     AssignAndForce = 1,
 }
+
+/// <summary>How a web-interface account is authenticated.</summary>
+public enum AuthSource
+{
+    /// <summary>Local account with a password hash stored in the database.</summary>
+    Local = 0,
+
+    /// <summary>
+    /// Active Directory account: the username is an AD login; the password is
+    /// validated against the domain the server is joined to. No local password.
+    /// </summary>
+    ActiveDirectory = 1,
+}

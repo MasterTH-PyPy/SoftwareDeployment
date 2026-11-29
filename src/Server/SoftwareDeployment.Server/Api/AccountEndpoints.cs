@@ -55,7 +55,8 @@ public static class AccountEndpoints
         return Results.Redirect("/settings?pw=ok");
     }
 
-    private static async Task<IResult> LoginAsync(HttpContext http, UserService users, AuditService audit)
+    private static async Task<IResult> LoginAsync(
+        HttpContext http, UserService users, IDirectoryService ad, AuditService audit)
     {
         string source = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
@@ -70,8 +71,16 @@ public static class AccountEndpoints
         string password = form["password"].ToString();
         string returnUrl = SafeReturnUrl(form["returnUrl"].ToString());
 
-        AppUserEntity? user = await users.VerifyAsync(username, password);
-        if (user is null)
+        AppUserEntity? user = await users.FindByNameAsync(username);
+        bool ok = false;
+        if (user is not null && user.IsActive)
+        {
+            ok = user.AuthSource == AuthSource.ActiveDirectory
+                ? ad.ValidateCredentials(user.Username, password)   // password checked against AD
+                : await users.CheckPasswordAsync(user.Id, password); // local PBKDF2 hash
+        }
+
+        if (!ok)
         {
             LoginThrottle.RegisterFailure(source);
             await audit.LogAsync("Anmeldung fehlgeschlagen", UserService.Normalize(username),
@@ -80,6 +89,7 @@ public static class AccountEndpoints
         }
 
         LoginThrottle.Reset(source);
+        await users.StampLoginAsync(user!.Id);
         await SignInAsync(http, user);
         await audit.LogAsync("Anmeldung erfolgreich", null, user.Role.ToString(), user.Username);
         return Results.Redirect(returnUrl);
