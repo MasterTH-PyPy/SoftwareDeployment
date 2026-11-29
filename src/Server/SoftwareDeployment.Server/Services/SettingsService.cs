@@ -46,6 +46,19 @@ public sealed class SettingsService(
         branding.OrganizationName = s.OrganizationName; // reflect immediately in the UI
     }
 
+    // ---- Active Directory login -----------------------------------------
+
+    public async Task SaveAdLoginAsync(
+        bool enabled, string? adminGroup, string? superAdminLogins, CancellationToken ct = default)
+    {
+        await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
+        SettingsEntity s = await EnsureAsync(db, ct);
+        s.AdLoginEnabled = enabled;
+        s.AdAdminGroup = string.IsNullOrWhiteSpace(adminGroup) ? null : adminGroup.Trim();
+        s.SuperAdminLogins = string.IsNullOrWhiteSpace(superAdminLogins) ? null : superAdminLogins.Trim();
+        await db.SaveChangesAsync(ct);
+    }
+
     // ---- agent self-update ----------------------------------------------
 
     /// <summary>Store new agent update metadata; returns the previous payload name (for cleanup).</summary>

@@ -207,6 +207,22 @@ public sealed class SettingsEntity
     /// <summary>Last bootstrap-secrets revision applied, so we re-seed only on change.</summary>
     public int AppliedSecretsRevision { get; set; }
 
+    // ---- Active Directory login ----
+    /// <summary>When true, users may log in with their AD credentials.</summary>
+    public bool AdLoginEnabled { get; set; }
+
+    /// <summary>
+    /// AD group (sAMAccountName, CN, DN or SID) whose members become normal admins
+    /// (GroupAdmin, scoped to their assigned client groups). Empty = no AD admins.
+    /// </summary>
+    public string? AdAdminGroup { get; set; }
+
+    /// <summary>
+    /// Semicolon-separated AD login names that are elevated to Super-Admin. The
+    /// built-in local "admin" is always Super-Admin regardless of this list.
+    /// </summary>
+    public string? SuperAdminLogins { get; set; }
+
     // ---- agent self-update ----
     public bool AgentUpdateEnabled { get; set; }
     public string? AgentUpdateVersion { get; set; }

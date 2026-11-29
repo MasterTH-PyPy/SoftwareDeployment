@@ -16,6 +16,16 @@
     <div class="main">
         <header class="topbar">
             <div class="topbar-spacer"></div>
+            <AuthorizeView>
+                <Authorized>
+                    <span class="topbar-user" title="Angemeldet">
+                        <span class="nav-icon">👤</span> @context.User.DisplayName()
+                        <span class="badge @(context.User.IsSuperAdmin() ? "badge-approved" : "badge-muted")">
+                            @(context.User.IsSuperAdmin() ? "Super-Admin" : "Admin")
+                        </span>
+                    </span>
+                </Authorized>
+            </AuthorizeView>
             <button type="button" class="theme-toggle" onclick="window.toggleTheme()" title="Hell/Dunkel umschalten">◐ Theme</button>
             <a class="logout" href="/account/logout" style="margin-left:1rem;">Abmelden</a>
         </header>

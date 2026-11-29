@@ -56,7 +56,7 @@ public static class AccountEndpoints
     }
 
     private static async Task<IResult> LoginAsync(
-        HttpContext http, UserService users, IDirectoryService ad, AuditService audit)
+        HttpContext http, UserService users, AdLoginService adLogin, AuditService audit)
     {
         string source = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
@@ -73,18 +73,29 @@ public static class AccountEndpoints
 
         AppUserEntity? user = await users.FindByNameAsync(username);
         bool ok = false;
-        if (user is not null && user.IsActive)
+
+        if (user is not null && user.AuthSource == AuthSource.Local)
         {
-            ok = user.AuthSource == AuthSource.ActiveDirectory
-                ? ad.ValidateCredentials(user.Username, password)   // password checked against AD
-                : await users.CheckPasswordAsync(user.Id, password); // local PBKDF2 hash
+            // Local account (incl. break-glass admin): local hash only, no AD fallback.
+            ok = user.IsActive && await users.CheckPasswordAsync(user.Id, password);
+        }
+        else
+        {
+            // Existing AD account, or an unknown user who may be an AD admin: validate
+            // against AD, (re-)resolve the role and provision/refresh the shadow account.
+            AppUserEntity? adUser = await adLogin.TryLoginAsync(username, password);
+            if (adUser is not null && adUser.IsActive)
+            {
+                user = adUser;
+                ok = true;
+            }
         }
 
         if (!ok)
         {
             LoginThrottle.RegisterFailure(source);
             await audit.LogAsync("Anmeldung fehlgeschlagen", UserService.Normalize(username),
-                "Falscher Benutzername oder Kennwort (oder Konto deaktiviert)", source);
+                "Falscher Benutzername oder Kennwort, oder nicht berechtigt/deaktiviert", source);
             return Results.Redirect("/account/login?error=1&returnUrl=" + Uri.EscapeDataString(returnUrl));
         }
 

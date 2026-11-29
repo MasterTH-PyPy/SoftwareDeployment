@@ -135,6 +135,34 @@
 </div>
 
 <div class="card">
+    <h2>Active-Directory-Anmeldung</h2>
+    <p class="muted">
+        Erlaubt die Anmeldung mit Domänen-Konten. Mitglieder der Admin-Gruppe (auch
+        verschachtelt) werden normale Admins (auf zugewiesene Client-Gruppen beschränkt);
+        separat benannte Benutzer werden Super-Admins. Das lokale <strong>admin</strong>
+        bleibt immer Super-Admin. Benötigt einen domänengebundenen Server.
+    </p>
+    <div class="field">
+        <label class="checkbox">
+            <input type="checkbox" @bind="_adEnabled" /> AD-Anmeldung aktivieren
+        </label>
+    </div>
+    <div class="field">
+        <label>Admin-Gruppe (sAMAccountName, CN, DN oder SID)</label>
+        <input type="text" @bind="_adAdminGroup" placeholder="z. B. Deployment-Admins" />
+    </div>
+    <div class="field">
+        <label>Super-Admins (AD-Anmeldenamen, mit Semikolon getrennt)</label>
+        <input type="text" @bind="_superAdminLogins" placeholder="r.kasper; m.mustermann" />
+    </div>
+    @if (_adSaved)
+    {
+        <div class="alert alert-success">AD-Einstellungen gespeichert.</div>
+    }
+    <button class="btn btn-primary" @onclick="SaveAdLogin">Speichern</button>
+</div>
+
+<div class="card">
     <h2>Eigenes Kennwort ändern</h2>
     @if (Pw == "ok")
     {
@@ -212,6 +240,11 @@
     private string _enrollmentKey = "";
     private bool _keyRegenerated;
 
+    private bool _adEnabled;
+    private string _adAdminGroup = "";
+    private string _superAdminLogins = "";
+    private bool _adSaved;
+
     protected override async Task OnInitializedAsync()
     {
         var s = await SettingsSvc.GetAsync();
@@ -224,6 +257,17 @@
         _agentVersion = s.AgentUpdateVersion ?? "";
         _agentUpdateEnabled = s.AgentUpdateEnabled;
         _enrollmentKey = await SettingsSvc.GetEnrollmentKeyAsync();
+        _adEnabled = s.AdLoginEnabled;
+        _adAdminGroup = s.AdAdminGroup ?? "";
+        _superAdminLogins = s.SuperAdminLogins ?? "";
+    }
+
+    private async Task SaveAdLogin()
+    {
+        await SettingsSvc.SaveAdLoginAsync(_adEnabled, _adAdminGroup, _superAdminLogins);
+        _adSaved = true;
+        await Audit.LogAsync("AD-Anmeldung gespeichert", null,
+            $"{(_adEnabled ? "aktiv" : "inaktiv")}, Gruppe: {(string.IsNullOrWhiteSpace(_adAdminGroup) ? "—" : _adAdminGroup)}");
     }
 
     private void OnAgentFileSelected(InputFileChangeEventArgs e) => _agentFile = e.File;

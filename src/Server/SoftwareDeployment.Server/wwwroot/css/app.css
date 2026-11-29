@@ -110,6 +110,8 @@ h2::before {
     backdrop-filter: blur(6px);
 }
 .topbar-spacer { flex: 1; }
+.topbar-user { display: inline-flex; align-items: center; gap: .4rem; color: var(--text-muted); font-size: .9rem; margin-right: 1rem; }
+.topbar-user .badge { margin-left: .1rem; }
 .logout { font-weight: 500; color: var(--text-muted); font-size: .9rem; }
 .logout:hover { color: var(--danger); }
 
