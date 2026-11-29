@@ -1,5 +1,6 @@
 @page "/logs"
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
+@inject GroupService Groups
 
 <h1>Protokoll</h1>
 
@@ -34,6 +35,8 @@
 </div>
 
 @code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
     private List<Row> _rows = new();
 
     private sealed record Row(DateTime ReportedAtUtc, string Machine, string PackageName,
@@ -41,8 +44,28 @@
 
     protected override async Task OnInitializedAsync()
     {
+        bool isSuper = true;
+        int? uid = null;
+        if (AuthState is not null)
+        {
+            var user = (await AuthState).User;
+            isSuper = user.IsSuperAdmin();
+            uid = user.UserId();
+        }
+
         await using var db = await DbFactory.CreateDbContextAsync();
-        var logs = await db.InstallLogs
+
+        IQueryable<InstallLogEntity> query = db.InstallLogs;
+        if (!isSuper)
+        {
+            // Group admins only see logs of clients in their groups.
+            HashSet<Guid> visible = uid is null ? new() : await Groups.VisibleClientIdsForUserAsync(uid.Value);
+            if (visible.Count == 0) { _rows = new(); return; }
+            var visibleList = visible.ToList();
+            query = query.Where(l => visibleList.Contains(l.ClientId));
+        }
+
+        var logs = await query
             .OrderByDescending(l => l.ReportedAtUtc)
             .Take(200)
             .ToListAsync();

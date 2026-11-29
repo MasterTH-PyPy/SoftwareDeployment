@@ -1,4 +1,5 @@
 @page "/packages/{Id:int}"
+@attribute [Authorize(Roles = "SuperAdmin")]
 @rendermode InteractiveServer
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
 @inject PackageStorage Storage

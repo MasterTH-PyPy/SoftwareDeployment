@@ -132,17 +132,8 @@ app.Use(async (ctx, next) =>
         return;
     }
 
-    // Interim (stage 2a): group-scoped administrators can sign in, but the group
-    // scoping that limits what they may see is not wired yet. Until then, keep them
-    // out of the full admin UI and show a short notice instead of exposing everything.
-    if (!isPublic
-        && ctx.User.Identity?.IsAuthenticated == true
-        && !ctx.User.IsInRole(nameof(SoftwareDeployment.Shared.UserRole.SuperAdmin)))
-    {
-        ctx.Response.Redirect("/account/pending");
-        return;
-    }
-
+    // Authenticated users (SuperAdmin and GroupAdmin) are let through; per-page
+    // [Authorize] attributes and per-record scoping decide what each role may see.
     await next();
 });
 
