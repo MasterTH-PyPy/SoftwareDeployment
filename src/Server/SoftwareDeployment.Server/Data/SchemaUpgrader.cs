@@ -29,6 +29,8 @@ public static class SchemaUpgrader
         ("Settings", "AgentUpdateSize", "INTEGER NOT NULL DEFAULT 0"),
         ("ClientPackageStates", "ForceRequestedAtUtc", "TEXT"),
         ("Users", "AuthSource", "INTEGER NOT NULL DEFAULT 0"),
+        ("Packages", "OwnerUserId", "INTEGER NULL"),
+        ("Packages", "ApprovalStatus", "INTEGER NOT NULL DEFAULT 1"),
         ("Settings", "AdLoginEnabled", "INTEGER NOT NULL DEFAULT 0"),
         ("Settings", "AdAdminGroup", "TEXT"),
         ("Settings", "SuperAdminLogins", "TEXT"),

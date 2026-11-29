@@ -1,7 +1,8 @@
 @page "/packages"
-@attribute [Authorize(Roles = "SuperAdmin")]
 @rendermode InteractiveServer
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
+@inject UserService UsersSvc
+@inject AuditService Audit
 @inject NavigationManager Nav
 
 <div class="page-head">
@@ -10,6 +11,14 @@
 
 <div class="card">
     <h2>Neues Paket</h2>
+    @if (!_isSuper)
+    {
+        <p class="muted">
+            Dein Paket ist zunächst nur für dich sichtbar und muss von einem Super-Admin
+            freigegeben werden, bevor es allen zur Verfügung steht. Zum Testen kannst du es
+            auf deinen eigenen Clients bereits forcieren.
+        </p>
+    }
     <div class="field-row">
         <div class="field">
             <label>Name</label>
@@ -28,16 +37,23 @@
 </div>
 
 <div class="card">
-    <h2>Vorhandene Pakete (@_rows.Count)</h2>
+    <h2>@(_isSuper ? "Alle Pakete" : "Pakete") (@_rows.Count)</h2>
     @if (_rows.Count == 0)
     {
-        <div class="table-empty">Noch keine Pakete angelegt.</div>
+        <div class="table-empty">Noch keine Pakete.</div>
     }
     else
     {
         <table>
             <thead>
-                <tr><th>Name</th><th>Aktuelle Version</th><th>Versionen</th><th>Zuweisungen</th><th>Status</th><th></th></tr>
+                <tr>
+                    <th>Name</th><th>Aktuelle Version</th><th>Versionen</th>
+                    @if (_isSuper)
+                    {
+                        <th>Besitzer</th>
+                    }
+                    <th>Freigabe</th><th>Status</th><th></th>
+                </tr>
             </thead>
             <tbody>
                 @foreach (var r in _rows)
@@ -46,9 +62,35 @@
                         <td><strong>@r.Name</strong><br /><span class="muted">@r.Description</span></td>
                         <td class="mono">@(r.CurrentVersion ?? "—")</td>
                         <td>@r.VersionCount</td>
-                        <td>@r.AssignmentCount</td>
+                        @if (_isSuper)
+                        {
+                            <td>@(r.OwnerUserId is null ? "—" : OwnerName(r.OwnerUserId.Value))</td>
+                        }
+                        <td>
+                            @if (r.ApprovalStatus == PackageApprovalStatus.Approved)
+                            {
+                                <span class="badge badge-approved">freigegeben</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-pending">wartet auf Freigabe</span>
+                            }
+                        </td>
                         <td>@(r.IsEnabled ? StatusBadge.RenderEnabled() : StatusBadge.RenderDisabled())</td>
-                        <td><a class="btn btn-sm" href="@($"/packages/{r.Id}")">Öffnen</a></td>
+                        <td class="actions">
+                            <a class="btn btn-sm" href="@($"/packages/{r.Id}")">Öffnen</a>
+                            @if (_isSuper)
+                            {
+                                @if (r.ApprovalStatus == PackageApprovalStatus.Approved)
+                                {
+                                    <button class="btn btn-sm" @onclick="() => SetApproval(r.Id, PackageApprovalStatus.Pending)">Freigabe zurücknehmen</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-success btn-sm" @onclick="() => SetApproval(r.Id, PackageApprovalStatus.Approved)">Freigeben</button>
+                                }
+                            }
+                        </td>
                     </tr>
                 }
             </tbody>
@@ -57,29 +99,49 @@
 </div>
 
 @code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
     private string _newName = "";
     private string _newDescription = "";
     private string? _error;
     private List<Row> _rows = new();
+    private bool _isSuper;
+    private int? _uid;
+    private Dictionary<int, string> _userNames = new();
 
     private sealed record Row(int Id, string Name, string? Description, string? CurrentVersion,
-                              int VersionCount, int AssignmentCount, bool IsEnabled);
+                              int VersionCount, int? OwnerUserId, PackageApprovalStatus ApprovalStatus, bool IsEnabled);
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is not null)
+        {
+            var user = (await AuthState).User;
+            _isSuper = user.IsSuperAdmin();
+            _uid = user.UserId();
+        }
+        if (_isSuper)
+            _userNames = (await UsersSvc.ListAsync()).ToDictionary(u => u.Id, u => u.Username);
+        await LoadAsync();
+    }
+
+    private string OwnerName(int id) => _userNames.GetValueOrDefault(id, $"#{id}");
 
     private async Task LoadAsync()
     {
         await using var db = await DbFactory.CreateDbContextAsync();
-        _rows = await db.Packages
+        IQueryable<PackageEntity> q = db.Packages;
+        if (!_isSuper)
+        {
+            int uid = _uid ?? -1;
+            q = q.Where(p => p.OwnerUserId == uid || p.ApprovalStatus == PackageApprovalStatus.Approved);
+        }
+        _rows = await q
             .OrderBy(p => p.Name)
             .Select(p => new Row(
-                p.Id,
-                p.Name,
-                p.Description,
+                p.Id, p.Name, p.Description,
                 p.Versions.Where(v => v.IsCurrent).Select(v => v.Version).FirstOrDefault(),
-                p.Versions.Count,
-                p.Assignments.Count,
-                p.IsEnabled))
+                p.Versions.Count, p.OwnerUserId, p.ApprovalStatus, p.IsEnabled))
             .ToListAsync();
     }
 
@@ -102,10 +164,26 @@
                 Description = string.IsNullOrWhiteSpace(_newDescription) ? null : _newDescription.Trim(),
                 CreatedAtUtc = DateTime.UtcNow,
                 IsEnabled = true,
+                OwnerUserId = _isSuper ? null : _uid,
+                ApprovalStatus = _isSuper ? PackageApprovalStatus.Approved : PackageApprovalStatus.Pending,
             });
             await db.SaveChangesAsync();
         }
+        await Audit.LogAsync("Paket angelegt", name, _isSuper ? "freigegeben" : "wartet auf Freigabe");
         _newName = _newDescription = "";
+        await LoadAsync();
+    }
+
+    private async Task SetApproval(int id, PackageApprovalStatus status)
+    {
+        if (!_isSuper) return;
+        string name = "";
+        await using (var db = await DbFactory.CreateDbContextAsync())
+        {
+            var p = await db.Packages.FindAsync(id);
+            if (p is not null) { p.ApprovalStatus = status; name = p.Name; await db.SaveChangesAsync(); }
+        }
+        await Audit.LogAsync(status == PackageApprovalStatus.Approved ? "Paket freigegeben" : "Paketfreigabe zurückgenommen", name);
         await LoadAsync();
     }
 }
