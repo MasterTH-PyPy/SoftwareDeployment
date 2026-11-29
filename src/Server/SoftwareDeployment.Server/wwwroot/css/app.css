@@ -110,6 +110,11 @@ h2::before {
     backdrop-filter: blur(6px);
 }
 .topbar-spacer { flex: 1; }
+.grid-2 { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.6fr); gap: 1rem; align-items: start; }
+@media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+.linklike { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; font: inherit; }
+.linklike:hover { text-decoration: underline; }
+.row-selected { background: var(--surface-muted); }
 .topbar-user { display: inline-flex; align-items: center; gap: .4rem; color: var(--text-muted); font-size: .9rem; margin-right: 1rem; }
 .topbar-user .badge { margin-left: .1rem; }
 .logout { font-weight: 500; color: var(--text-muted); font-size: .9rem; }

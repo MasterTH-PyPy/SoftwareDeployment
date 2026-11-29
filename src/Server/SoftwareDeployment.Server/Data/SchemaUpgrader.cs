@@ -68,6 +68,63 @@ public static class SchemaUpgrader
             """
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_Users_Username" ON "Users" ("Username")
             """),
+        ("ClientGroups",
+            """
+            CREATE TABLE IF NOT EXISTS "ClientGroups" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_ClientGroups" PRIMARY KEY AUTOINCREMENT,
+                "Name" TEXT NOT NULL,
+                "Description" TEXT NULL,
+                "CreatedUtc" TEXT NOT NULL
+            )
+            """),
+        ("ClientGroupsNameIndex",
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_ClientGroups_Name" ON "ClientGroups" ("Name")
+            """),
+        ("ClientGroupMembers",
+            """
+            CREATE TABLE IF NOT EXISTS "ClientGroupMembers" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_ClientGroupMembers" PRIMARY KEY AUTOINCREMENT,
+                "GroupId" INTEGER NOT NULL,
+                "TargetType" INTEGER NOT NULL,
+                "TargetSid" TEXT NOT NULL,
+                "TargetName" TEXT NOT NULL,
+                "CreatedUtc" TEXT NOT NULL
+            )
+            """),
+        ("ClientGroupMembersGroupIndex",
+            """
+            CREATE INDEX IF NOT EXISTS "IX_ClientGroupMembers_GroupId" ON "ClientGroupMembers" ("GroupId")
+            """),
+        ("UserGroups",
+            """
+            CREATE TABLE IF NOT EXISTS "UserGroups" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_UserGroups" PRIMARY KEY AUTOINCREMENT,
+                "UserId" INTEGER NOT NULL,
+                "GroupId" INTEGER NOT NULL,
+                "Rights" INTEGER NOT NULL
+            )
+            """),
+        ("UserGroupsUniqueIndex",
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_UserGroups_UserId_GroupId" ON "UserGroups" ("UserId", "GroupId")
+            """),
+        ("ClientSids",
+            """
+            CREATE TABLE IF NOT EXISTS "ClientSids" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_ClientSids" PRIMARY KEY AUTOINCREMENT,
+                "ClientId" TEXT NOT NULL,
+                "Sid" TEXT NOT NULL
+            )
+            """),
+        ("ClientSidsClientIndex",
+            """
+            CREATE INDEX IF NOT EXISTS "IX_ClientSids_ClientId" ON "ClientSids" ("ClientId")
+            """),
+        ("ClientSidsSidIndex",
+            """
+            CREATE INDEX IF NOT EXISTS "IX_ClientSids_Sid" ON "ClientSids" ("Sid")
+            """),
     };
 
     public static async Task EnsureAsync(DeploymentDbContext db, ILogger logger)

@@ -180,6 +180,51 @@ public sealed class AppUserEntity
 }
 
 /// <summary>Single-row table holding global server configuration.</summary>
+/// <summary>A named collection of clients ("alles": AD computers/groups/users by SID,
+/// and directly-registered clients). Group admins are scoped to these.</summary>
+public sealed class ClientGroupEntity
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>One member of a client group. Mirrors the assignment target shape so the
+/// same matching rules apply: AD principals by SID, or a direct client by its id.</summary>
+public sealed class ClientGroupMemberEntity
+{
+    public int Id { get; set; }
+    public int GroupId { get; set; }
+    public AssignmentTargetType TargetType { get; set; }
+
+    /// <summary>AD principal SID, or (for TargetType.Client) the client's id as text.</summary>
+    public string TargetSid { get; set; } = string.Empty;
+
+    /// <summary>Display name captured when the member was added.</summary>
+    public string TargetName { get; set; } = string.Empty;
+
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>Assigns a (group-admin) user to a client group with a rights level.</summary>
+public sealed class UserGroupEntity
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public int GroupId { get; set; }
+    public GroupAdminRights Rights { get; set; } = GroupAdminRights.ReadOnly;
+}
+
+/// <summary>Effective SIDs of a client (computer + nested groups + last user),
+/// cached at poll time so group membership is a pure database intersection.</summary>
+public sealed class ClientSidEntity
+{
+    public long Id { get; set; }
+    public Guid ClientId { get; set; }
+    public string Sid { get; set; } = string.Empty;
+}
+
 public sealed class SettingsEntity
 {
     public int Id { get; set; } = 1;

@@ -13,6 +13,10 @@ public sealed class DeploymentDbContext(DbContextOptions<DeploymentDbContext> op
     public DbSet<InstallLogEntity> InstallLogs => Set<InstallLogEntity>();
     public DbSet<AuditLogEntity> AuditLogs => Set<AuditLogEntity>();
     public DbSet<AppUserEntity> Users => Set<AppUserEntity>();
+    public DbSet<ClientGroupEntity> ClientGroups => Set<ClientGroupEntity>();
+    public DbSet<ClientGroupMemberEntity> ClientGroupMembers => Set<ClientGroupMemberEntity>();
+    public DbSet<UserGroupEntity> UserGroups => Set<UserGroupEntity>();
+    public DbSet<ClientSidEntity> ClientSids => Set<ClientSidEntity>();
     public DbSet<SettingsEntity> Settings => Set<SettingsEntity>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -89,6 +93,37 @@ public sealed class DeploymentDbContext(DbContextOptions<DeploymentDbContext> op
             e.HasIndex(x => x.Username).IsUnique();
             e.Property(x => x.Username).HasMaxLength(128).IsRequired();
             e.Property(x => x.DisplayName).HasMaxLength(256);
+        });
+
+        b.Entity<ClientGroupEntity>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+        });
+
+        b.Entity<ClientGroupMemberEntity>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.GroupId);
+            e.Property(x => x.TargetSid).HasMaxLength(256);
+            e.Property(x => x.TargetName).HasMaxLength(256);
+        });
+
+        b.Entity<UserGroupEntity>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.UserId, x.GroupId }).IsUnique();
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.GroupId);
+        });
+
+        b.Entity<ClientSidEntity>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.ClientId);
+            e.HasIndex(x => x.Sid);
+            e.Property(x => x.Sid).HasMaxLength(256);
         });
 
         b.Entity<SettingsEntity>(e =>

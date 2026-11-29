@@ -65,6 +65,21 @@ public sealed class DeploymentService(
         var sidList = effectiveSids.ToList();
         string clientIdKey = client.Id.ToString();
 
+        // Cache the client's effective SIDs so group-admin scoping is a pure DB
+        // intersection (rewritten only when the set actually changed).
+        List<string> storedSids = await db.ClientSids
+            .Where(x => x.ClientId == client.Id)
+            .Select(x => x.Sid)
+            .ToListAsync(ct);
+        if (!storedSids.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(sidList))
+        {
+            List<ClientSidEntity> toRemove = await db.ClientSids
+                .Where(x => x.ClientId == client.Id).ToListAsync(ct);
+            db.ClientSids.RemoveRange(toRemove);
+            foreach (string sid in sidList)
+                db.ClientSids.Add(new ClientSidEntity { ClientId = client.Id, Sid = sid });
+        }
+
         // AD-based assignments (computer/group/user via SID) AND direct client
         // assignments (no AD needed). The direct path makes local/no-domain
         // testing and pilot rollouts work.
