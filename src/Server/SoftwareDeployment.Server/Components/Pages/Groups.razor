@@ -1,7 +1,7 @@
 @page "/groups"
 @attribute [Authorize(Roles = "SuperAdmin")]
 @rendermode InteractiveServer
-@inject GroupService Groups
+@inject GroupService GroupsSvc
 @inject UserService UsersSvc
 @inject IDirectoryService Directory
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
@@ -255,9 +255,9 @@
 
     private async Task LoadGroupsAsync()
     {
-        _groups = await Groups.ListAsync();
-        _memberCounts = await Groups.MemberCountsAsync();
-        _adminCounts = await Groups.AdminCountsAsync();
+        _groups = await GroupsSvc.ListAsync();
+        _memberCounts = await GroupsSvc.MemberCountsAsync();
+        _adminCounts = await GroupsSvc.AdminCountsAsync();
     }
 
     private async Task LoadLookupsAsync()
@@ -273,7 +273,7 @@
         _selectedId = id;
         _confirmDeleteGroup = false;
         _adResults.Clear();
-        _selected = await Groups.GetAsync(id);
+        _selected = await GroupsSvc.GetAsync(id);
         if (_selected is not null)
         {
             _editName = _selected.Name;
@@ -285,14 +285,14 @@
     private async Task RefreshDetailAsync()
     {
         if (_selectedId is null) return;
-        _members = await Groups.MembersAsync(_selectedId.Value);
-        _admins = await Groups.AdminsAsync(_selectedId.Value);
+        _members = await GroupsSvc.MembersAsync(_selectedId.Value);
+        _admins = await GroupsSvc.AdminsAsync(_selectedId.Value);
     }
 
     private async Task CreateGroup()
     {
         _groupMsg = null;
-        var g = await Groups.CreateAsync(_newGroupName, _newGroupDesc);
+        var g = await GroupsSvc.CreateAsync(_newGroupName, _newGroupDesc);
         if (g is null) { _groupMsg = "Name fehlt oder existiert bereits."; return; }
         await Audit.LogAsync("Gruppe angelegt", g.Name);
         _newGroupName = _newGroupDesc = "";
@@ -303,17 +303,17 @@
     private async Task SaveRename()
     {
         if (_selected is null) return;
-        await Groups.RenameAsync(_selected.Id, _editName, _editDesc);
+        await GroupsSvc.RenameAsync(_selected.Id, _editName, _editDesc);
         await Audit.LogAsync("Gruppe geändert", _editName);
         await LoadGroupsAsync();
-        _selected = await Groups.GetAsync(_selected.Id);
+        _selected = await GroupsSvc.GetAsync(_selected.Id);
     }
 
     private async Task DeleteGroup()
     {
         if (_selected is null) return;
         string name = _selected.Name;
-        await Groups.DeleteAsync(_selected.Id);
+        await GroupsSvc.DeleteAsync(_selected.Id);
         await Audit.LogAsync("Gruppe gelöscht", name);
         _confirmDeleteGroup = false;
         _selected = null; _selectedId = null;
@@ -324,7 +324,7 @@
     {
         if (_selectedId is null || !Guid.TryParse(_addClientId, out Guid cid)) return;
         var c = _clients.FirstOrDefault(x => x.Id == cid);
-        await Groups.AddMemberAsync(_selectedId.Value, AssignmentTargetType.Client,
+        await GroupsSvc.AddMemberAsync(_selectedId.Value, AssignmentTargetType.Client,
             cid.ToString(), c?.MachineName ?? cid.ToString());
         await Audit.LogAsync("Gruppenmitglied hinzugefügt", _selected?.Name, $"Client {c?.MachineName}");
         _addClientId = "";
@@ -342,7 +342,7 @@
     private async Task AddAdMember(DirectoryPrincipal p)
     {
         if (_selectedId is null) return;
-        await Groups.AddMemberAsync(_selectedId.Value, _addType, p.Sid, p.DisplayName);
+        await GroupsSvc.AddMemberAsync(_selectedId.Value, _addType, p.Sid, p.DisplayName);
         await Audit.LogAsync("Gruppenmitglied hinzugefügt", _selected?.Name, $"{_addType} {p.DisplayName}");
         await RefreshDetailAsync();
         await LoadGroupsAsync();
@@ -350,7 +350,7 @@
 
     private async Task RemoveMember(int memberId)
     {
-        await Groups.RemoveMemberAsync(memberId);
+        await GroupsSvc.RemoveMemberAsync(memberId);
         await Audit.LogAsync("Gruppenmitglied entfernt", _selected?.Name);
         await RefreshDetailAsync();
         await LoadGroupsAsync();
@@ -359,7 +359,7 @@
     private async Task AssignAdmin()
     {
         if (_selectedId is null || _assignUserId == 0) return;
-        await Groups.AssignAdminAsync(_assignUserId, _selectedId.Value, _assignRights);
+        await GroupsSvc.AssignAdminAsync(_assignUserId, _selectedId.Value, _assignRights);
         await Audit.LogAsync("Gruppen-Admin zugewiesen", _selected?.Name,
             $"{UserName(_assignUserId)} ({RightsLabel(_assignRights)})");
         _assignUserId = 0;
@@ -370,7 +370,7 @@
     private async Task ChangeRights(int userId, ChangeEventArgs e)
     {
         if (_selectedId is null || !Enum.TryParse<GroupAdminRights>(e.Value?.ToString(), out var r)) return;
-        await Groups.AssignAdminAsync(userId, _selectedId.Value, r);
+        await GroupsSvc.AssignAdminAsync(userId, _selectedId.Value, r);
         await Audit.LogAsync("Gruppen-Admin-Rechte geändert", _selected?.Name, $"{UserName(userId)} ({RightsLabel(r)})");
         await RefreshDetailAsync();
     }
@@ -378,7 +378,7 @@
     private async Task Unassign(int userId)
     {
         if (_selectedId is null) return;
-        await Groups.UnassignAdminAsync(userId, _selectedId.Value);
+        await GroupsSvc.UnassignAdminAsync(userId, _selectedId.Value);
         await Audit.LogAsync("Gruppen-Admin entfernt", _selected?.Name, UserName(userId));
         await RefreshDetailAsync();
         await LoadGroupsAsync();

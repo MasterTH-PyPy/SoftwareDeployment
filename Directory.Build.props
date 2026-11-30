@@ -1,26 +1,40 @@
 <Project>
 
+  <!-- Shared settings for every project in the solution. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+
+    <!-- Allow restoring the WinForms (net10.0-windows) projects on non-Windows
+         build agents / CI. Harmless on Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
   <!--
     Single source of truth for the product/assembly version across server, client
     and shared projects. Bump <Version> to cut a new build.
 
     Important for the agent self-update:
     - The agent reports its AssemblyVersion (= $(Version).0) as its version.
-    - So a client only converges on a new version if the agent payload you upload
-      in the server (Einstellungen -> Agent-Update) was BUILT from this bumped
-      value, and the "Zielversion" you enter there matches it exactly.
+    - A client only converges on a new version if the agent payload you upload in
+      the server (Einstellungen -> Agent-Update) was BUILT from this bumped value,
+      and the "Zielversion" you enter there matches it exactly.
     - Build from the bumped value first, THEN upload that binary as the payload.
 
-    Keep the Inno Setup installers (installers/**/*.iss, #define AppVersion) in
-    step with this value when you cut a release.
+    Keep the Inno Setup installers (installers/**/*.iss, #define AppVersion) in step
+    with this value when you cut a release.
   -->
   <PropertyGroup>
     <Version>0.1.0</Version>
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
-    <Company>Software Deployment</Company>
     <Product>Softwareverteilung</Product>
+    <Company>Software Deployment</Company>
+    <Authors>Software Deployment</Authors>
   </PropertyGroup>
 
 </Project>
