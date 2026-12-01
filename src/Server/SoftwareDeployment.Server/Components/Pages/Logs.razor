@@ -21,7 +21,16 @@
                 {
                     <tr>
                         <td class="mono">@Fmt.Local(l.ReportedAtUtc, "dd.MM.yy HH:mm:ss")</td>
-                        <td>@l.Machine</td>
+                        <td>
+                            @if (l.ClientKnown)
+                            {
+                                <a href="@($"/clients/{l.ClientId}")">@l.Machine</a>
+                            }
+                            else
+                            {
+                                @l.Machine
+                            }
+                        </td>
                         <td>@l.PackageName</td>
                         <td class="mono">@l.Version</td>
                         <td>@StatusBadge.Render(l.Status)</td>
@@ -39,7 +48,7 @@
 
     private List<Row> _rows = new();
 
-    private sealed record Row(DateTime ReportedAtUtc, string Machine, string PackageName,
+    private sealed record Row(DateTime ReportedAtUtc, Guid ClientId, bool ClientKnown, string Machine, string PackageName,
                               string Version, InstallResultStatus Status, int? ExitCode, string? Message);
 
     protected override async Task OnInitializedAsync()
@@ -78,6 +87,8 @@
         _rows = logs
             .Select(l => new Row(
                 l.ReportedAtUtc,
+                l.ClientId,
+                names.ContainsKey(l.ClientId),
                 names.GetValueOrDefault(l.ClientId, "?"),
                 l.PackageName, l.Version, l.Status, l.ExitCode, l.Message))
             .ToList();
