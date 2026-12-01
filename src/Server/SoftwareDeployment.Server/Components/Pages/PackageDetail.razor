@@ -2,6 +2,7 @@
 @rendermode InteractiveServer
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
 @inject PackageStorage Storage
+@inject UploadSessionStore Uploads
 @inject IDirectoryService Ad
 @inject AuditService Audit
 @inject Microsoft.Extensions.Options.IOptions<ServerOptions> Options
@@ -229,11 +230,8 @@ else
             </div>
             <div class="field">
                 <label>Installationsdatei (EXE/MSI/BAT/PS1 oder ZIP)</label>
-                <InputFile OnChange="OnFileSelected" />
-                @if (_selectedFile is not null)
-                {
-                    <span class="muted mono">@_selectedFile.Name (@FormatSize(_selectedFile.Size))</span>
-                }
+                <ChunkedFileInput @ref="_fileInput" OnChosen="OnFileSelected" />
+                <span class="muted" style="font-size:.8rem;">Große Dateien werden in Teilen übertragen; ein abgebrochener Upload wird fortgesetzt, wenn du dieselbe Datei erneut auswählst.</span>
             </div>
         </div>
         <div class="field-row">
@@ -500,7 +498,9 @@ else
     private string _uninstallArguments = "";
     private bool _payloadIsArchive;
     private bool _makeCurrent = true;
-    private IBrowserFile? _selectedFile;
+    private ChunkedFileInput? _fileInput;
+    private string? _selectedName;
+    private string? _uploadId; // completed chunked upload, not yet committed
     private bool _uploading;
     private string? _uploadError;
     private bool _uploadOk;
@@ -679,10 +679,11 @@ else
 
     // On selection: derive installer type, archive flag, command file and silent
     // defaults from the file name (no content read, so large files aren't streamed).
-    private void OnFileSelected(InputFileChangeEventArgs e)
+    private void OnFileSelected((string Name, long Size) file)
     {
-        _selectedFile = e.File;
-        string name = _selectedFile.Name;
+        _selectedName = file.Name;
+        _uploadId = null;
+        string name = file.Name;
 
         _payloadIsArchive = PackageInspector.IsArchive(name);
 
@@ -693,6 +694,18 @@ else
 
         if (string.IsNullOrWhiteSpace(_arguments))
             _arguments = PackageInspector.DefaultArguments(Enum.Parse<InstallerType>(_installerType));
+    }
+
+    /// <summary>Uploads the selected file in chunks (resuming if possible) and
+    /// returns the path of the complete upload on the server.</summary>
+    private async Task<string?> EnsureUploadedAsync()
+    {
+        if (_fileInput is null || !_fileInput.HasFile || _uid is null) return null;
+        if (_uploadId is null)
+            _uploadId = await _fileInput.UploadAsync();
+        string? path = Uploads.CompletedPath(_uploadId, _uid.Value);
+        if (path is null) _uploadId = null; // expired or incomplete: next try starts over
+        return path;
     }
 
     // When the type is changed manually, fill in silent defaults if empty.
@@ -706,7 +719,7 @@ else
     private async Task ReadVersionFromFile()
     {
         _uploadError = null;
-        if (_selectedFile is null) { _uploadError = "Bitte zuerst eine Installationsdatei auswählen."; return; }
+        if (_fileInput is null || !_fileInput.HasFile) { _uploadError = "Bitte zuerst eine Installationsdatei auswählen."; return; }
 
         var type = Enum.Parse<InstallerType>(_installerType);
         if (_payloadIsArchive || type is InstallerType.Bat or InstallerType.PowerShell)
@@ -715,26 +728,19 @@ else
             return;
         }
 
-        string tmp = Path.Combine(Path.GetTempPath(),
-            Guid.NewGuid().ToString("N") + Path.GetExtension(_selectedFile.Name));
         try
         {
-            long max = Options.Value.MaxUploadMegabytes * 1024 * 1024;
-            await using (var src = _selectedFile.OpenReadStream(max))
-            await using (var dst = File.Create(tmp))
-                await src.CopyToAsync(dst);
+            // Uploads the file (chunked); the later "Hochladen" reuses this upload.
+            string? path = await EnsureUploadedAsync();
+            if (path is null) { _uploadError = "Upload fehlgeschlagen – bitte erneut versuchen."; return; }
 
-            string? v = PackageInspector.ReadVersion(tmp, type);
+            string? v = PackageInspector.ReadVersion(path, type);
             if (!string.IsNullOrWhiteSpace(v)) _version = v!;
             else _uploadError = "Version konnte aus der Datei nicht gelesen werden – bitte manuell eintragen.";
         }
         catch (Exception ex)
         {
             _uploadError = "Lesen fehlgeschlagen: " + ex.Message;
-        }
-        finally
-        {
-            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* ignore */ }
         }
     }
 
@@ -744,7 +750,7 @@ else
         _uploadError = null;
         _uploadOk = false;
 
-        if (_selectedFile is null) { _uploadError = "Bitte eine Installationsdatei auswählen."; return; }
+        if (_fileInput is null || !_fileInput.HasFile || _uid is null) { _uploadError = "Bitte eine Installationsdatei auswählen."; return; }
         if (string.IsNullOrWhiteSpace(_commandFile)) { _uploadError = "Bitte die auszuführende Datei angeben."; return; }
 
         var type = Enum.Parse<InstallerType>(_installerType);
@@ -752,12 +758,14 @@ else
         _uploading = true;
         try
         {
-            long maxBytes = Options.Value.MaxUploadMegabytes * 1024 * 1024;
-            StoredPayload stored;
-            await using (var stream = _selectedFile.OpenReadStream(maxBytes))
+            if (await EnsureUploadedAsync() is null)
             {
-                stored = await Storage.SaveAsync(stream);
+                _uploadError = "Upload fehlgeschlagen – bitte erneut versuchen.";
+                return;
             }
+            (StoredPayload stored, string uploadedName) = await Uploads.CommitAsync(_uploadId!, _uid.Value);
+            _uploadId = null;
+            await _fileInput.CompletedAsync(clearSelection: false);
             string storedPath = Storage.GetPath(stored.StoredName);
 
             // Version: use what was entered, else try to read it from the payload.
@@ -815,7 +823,7 @@ else
                 UninstallCommand = string.IsNullOrWhiteSpace(_uninstallCommand) ? null : _uninstallCommand.Trim(),
                 UninstallArguments = string.IsNullOrWhiteSpace(_uninstallArguments) ? null : _uninstallArguments.Trim(),
                 PayloadIsArchive = _payloadIsArchive,
-                PayloadFileName = _selectedFile.Name,
+                PayloadFileName = uploadedName,
                 PayloadStoredName = stored.StoredName,
                 PayloadSha256 = stored.Sha256,
                 PayloadSize = stored.Size,
@@ -830,7 +838,8 @@ else
             _version = _commandFile = _arguments = "";
             _successExitCodes = "0,3010";
             _uninstallCommand = _uninstallArguments = "";
-            _selectedFile = null;
+            _selectedName = null;
+            await _fileInput.CompletedAsync();
             _payloadIsArchive = false;
             await LoadAsync();
         }

@@ -46,6 +46,9 @@ public static class SchemaUpgrader
         ("Packages", "PilotGroupId", "INTEGER NULL"),
         ("Packages", "RolloutDelayHours", "INTEGER NOT NULL DEFAULT 0"),
         ("PackageVersions", "CurrentSinceUtc", "TEXT NULL"),
+        ("Clients", "CertificateThumbprint", "TEXT NULL"),
+        ("Clients", "CertificateSubject", "TEXT NULL"),
+        ("Clients", "CertificateNotAfterUtc", "TEXT NULL"),
     };
 
     /// <summary>Tables introduced after the first release; created on existing DBs.

@@ -49,6 +49,7 @@ public static class ClientApiEndpoints
         DeploymentDbContext db,
         SettingsService settings,
         AuditService audit,
+        ClientCertificateValidator certs,
         ILoggerFactory loggerFactory,
         CancellationToken ct)
     {
@@ -65,6 +66,14 @@ public static class ClientApiEndpoints
 
         string machine = req.MachineName.Trim();
         string domain = (req.Domain ?? string.Empty).Trim();
+
+        // Machine certificate (mTLS): proves the machine name, independently of the
+        // enrollment key. Required mode refuses registrations without one.
+        CertificateCheck cert = await certs.CheckAsync(http, machine, ct);
+        if (certs.Options.Mode == ClientCertificateMode.Required && !cert.Valid)
+            return Results.Json(cert.Error ?? "Maschinenzertifikat erforderlich.", statusCode: StatusCodes.Status403Forbidden);
+        if (cert.Present && !cert.Valid)
+            return Results.Json(cert.Error ?? "Maschinenzertifikat ungültig.", statusCode: StatusCodes.Status403Forbidden);
 
         string apiKey = ApiKeys.Generate();
         string apiKeyHash = ApiKeys.Hash(apiKey);
@@ -83,7 +92,8 @@ public static class ClientApiEndpoints
             // caller proves possession of the current credentials (X-Client-Id /
             // X-Api-Key headers of that client); otherwise the client drops back to
             // pending and must be approved again.
-            bool proven = HasValidCredentials(http, existing);
+            // A valid certificate issued for this very machine name is proof as well.
+            bool proven = HasValidCredentials(http, existing) || cert.Valid;
             ClientApprovalStatus before = existing.Status;
 
             client = existing;
@@ -121,6 +131,10 @@ public static class ClientApiEndpoints
             };
             db.Clients.Add(client);
         }
+
+        if (certs.Enforce(client, cert, out bool certChanged) is null && certChanged)
+            await audit.LogAsync("Maschinenzertifikat gebunden", $"{domain}\\{machine}",
+                $"{cert.Subject} ({cert.Thumbprint})", "System");
 
         await db.SaveChangesAsync(ct);
 
@@ -191,8 +205,11 @@ public static class ClientApiEndpoints
             .ToDictionaryAsync(s => s.PackageId, ct);
 
         // A client may only report on packages that concern it: assigned to it
-        // (directly or via its known SIDs) or already tracked/forced for it.
-        HashSet<int> assigned = await AssignedPackageIdsAsync(db, client, packageIds, ct);
+        // (directly or via its known SIDs), a dependency of those, or already
+        // tracked/forced for it.
+        List<string> knownSids = await db.ClientSids
+            .Where(x => x.ClientId == client.Id).Select(x => x.Sid).ToListAsync(ct);
+        HashSet<int> assigned = await AllowedPackageIdsAsync(db, client, knownSids, ct);
 
         foreach (InstallResultDto r in req.Results)
         {
@@ -283,27 +300,40 @@ public static class ClientApiEndpoints
     }
 
     /// <summary>
-    /// Subset of <paramref name="packageIds"/> assigned to the client, either directly
-    /// or through one of the SIDs stored at its last poll (no live AD lookup here).
+    /// Packages that concern the client: assigned (directly or via one of the given
+    /// SIDs), forced, and — transitively — their dependencies (which the server
+    /// hands out even without an assignment of their own).
     /// </summary>
-    private static async Task<HashSet<int>> AssignedPackageIdsAsync(
-        DeploymentDbContext db, ClientEntity client, List<int> packageIds, CancellationToken ct)
+    private static async Task<HashSet<int>> AllowedPackageIdsAsync(
+        DeploymentDbContext db, ClientEntity client, List<string> sids, CancellationToken ct)
     {
         string clientIdKey = client.Id.ToString();
-        List<string> sids = await db.ClientSids
-            .Where(s => s.ClientId == client.Id)
-            .Select(s => s.Sid)
-            .ToListAsync(ct);
+        var result = (await db.Assignments
+                .Where(a => (a.TargetType == AssignmentTargetType.Client && a.TargetSid == clientIdKey)
+                            || (a.TargetType != AssignmentTargetType.Client && sids.Contains(a.TargetSid)))
+                .Select(a => a.PackageId)
+                .Distinct()
+                .ToListAsync(ct))
+            .ToHashSet();
 
-        List<int> ids = await db.Assignments
-            .Where(a => packageIds.Contains(a.PackageId)
-                && ((a.TargetType == AssignmentTargetType.Client && a.TargetSid == clientIdKey)
-                    || (a.TargetType != AssignmentTargetType.Client && sids.Contains(a.TargetSid))))
-            .Select(a => a.PackageId)
-            .Distinct()
-            .ToListAsync(ct);
+        result.UnionWith(await db.ClientPackageStates
+            .Where(s => s.ClientId == client.Id && s.ForceRequestedAtUtc != null)
+            .Select(s => s.PackageId)
+            .ToListAsync(ct));
 
-        return ids.ToHashSet();
+        Dictionary<int, List<int>> deps = (await db.Packages
+                .Where(p => p.DependsOnPackageIds != null)
+                .Select(p => new { p.Id, p.DependsOnPackageIds })
+                .ToListAsync(ct))
+            .ToDictionary(p => p.Id, p => RolloutRules.ParseIds(p.DependsOnPackageIds));
+
+        var queue = new Queue<int>(result);
+        while (queue.Count > 0)
+            if (deps.TryGetValue(queue.Dequeue(), out List<int>? next))
+                foreach (int d in next)
+                    if (result.Add(d)) queue.Enqueue(d);
+
+        return result;
     }
 
     /// <summary>Human-readable form of the command the client runs for a version.</summary>
@@ -343,22 +373,13 @@ public static class ClientApiEndpoints
         if (pv is null || !storage.Exists(pv.PayloadStoredName))
             return Results.NotFound();
 
-        // Confirm the package is actually assigned to this client before serving it
-        // (AD-based or direct client assignment).
+        // Confirm the package concerns this client before serving it: assigned
+        // (AD-based or direct), forced, or a dependency of one of those.
         IReadOnlyCollection<string> sids =
             directory.GetEffectiveSids(client.MachineName, client.LastKnownUser);
-        var sidList = sids.ToList();
-        string clientIdKey = client.Id.ToString();
 
-        bool assigned = await db.Assignments.AnyAsync(a => a.PackageId == packageId
-            && ((a.TargetType == AssignmentTargetType.Client && a.TargetSid == clientIdKey)
-                || (a.TargetType != AssignmentTargetType.Client && sidList.Contains(a.TargetSid))), ct);
-
-        // A forced package may be downloaded even if not (yet) assigned.
-        bool forced = await db.ClientPackageStates.AnyAsync(
-            s => s.ClientId == client.Id && s.PackageId == packageId && s.ForceRequestedAtUtc != null, ct);
-
-        if (!assigned && !forced)
+        HashSet<int> allowed = await AllowedPackageIdsAsync(db, client, sids.ToList(), ct);
+        if (!allowed.Contains(packageId))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
         Stream stream = storage.OpenRead(pv.PayloadStoredName);
@@ -387,13 +408,37 @@ public static class ClientApiEndpoints
         if (client is null || !ApiKeys.Verify(apiKey, client.ApiKeyHash, out bool needsUpgrade))
             return (null, Results.StatusCode(StatusCodes.Status401Unauthorized));
 
+        bool dirty = false;
         if (needsUpgrade)
         {
             // Legacy PBKDF2 hash: replace with the cheap SHA-256 form once.
             client.ApiKeyHash = ApiKeys.Hash(apiKey);
-            await db.SaveChangesAsync(ct);
+            dirty = true;
         }
 
+        // Machine certificate (mTLS), when enabled on the server.
+        ClientCertificateValidator certs = http.RequestServices.GetRequiredService<ClientCertificateValidator>();
+        if (certs.Enabled)
+        {
+            string? oldThumb = client.CertificateThumbprint;
+            CertificateCheck cert = await certs.CheckAsync(http, client.MachineName, ct);
+            string? certError = certs.Enforce(client, cert, out bool changed);
+            if (certError is not null)
+            {
+                http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("ClientAuth")
+                    .LogWarning("Client {Machine} abgewiesen: {Error}", client.MachineName, certError);
+                return (null, Results.StatusCode(StatusCodes.Status401Unauthorized));
+            }
+            if (changed)
+            {
+                await http.RequestServices.GetRequiredService<AuditService>().LogAsync(
+                    oldThumb is null ? "Maschinenzertifikat gebunden" : "Maschinenzertifikat erneuert",
+                    $"{client.Domain}\\{client.MachineName}", $"{cert.Subject} ({cert.Thumbprint})", "System");
+            }
+            dirty = true; // subject / expiry refreshed
+        }
+
+        if (dirty) await db.SaveChangesAsync(ct);
         return (client, null);
     }
 

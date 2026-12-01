@@ -15,7 +15,13 @@ public sealed class DeploymentApiClient : IDisposable
 
     public DeploymentApiClient(string baseUrl, Guid? clientId = null, string? apiKey = null)
     {
-        _http = new HttpClient
+        // Present the computer certificate if the server asks for one (mTLS).
+        // Without mTLS on the server it is never sent.
+        var handler = new HttpClientHandler { ClientCertificateOptions = ClientCertificateOption.Manual };
+        if (MachineCertificate.Find() is { } cert)
+            handler.ClientCertificates.Add(cert);
+
+        _http = new HttpClient(handler, disposeHandler: true)
         {
             BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/"),
             Timeout = TimeSpan.FromMinutes(30), // large payload downloads
@@ -32,7 +38,12 @@ public sealed class DeploymentApiClient : IDisposable
         using HttpResponseMessage resp = await _http.PostAsJsonAsync(ApiRoutes.Register, request, ct);
 
         if (resp.StatusCode == HttpStatusCode.Forbidden)
-            throw new InvalidOperationException("Registrierung abgelehnt – Enrollment-Key ungültig.");
+        {
+            string detail = await resp.Content.ReadAsStringAsync(ct);
+            throw new InvalidOperationException(detail.Contains("Zertifikat", StringComparison.OrdinalIgnoreCase)
+                ? "Registrierung abgelehnt – " + detail.Trim('"')
+                : "Registrierung abgelehnt – Enrollment-Key ungültig.");
+        }
         resp.EnsureSuccessStatusCode();
 
         return await resp.Content.ReadFromJsonAsync<ClientRegistrationResponse>(ct)
@@ -43,7 +54,8 @@ public sealed class DeploymentApiClient : IDisposable
     {
         using HttpResponseMessage resp = await _http.PostAsJsonAsync(ApiRoutes.Poll, request, ct);
         if (resp.StatusCode == HttpStatusCode.Unauthorized)
-            throw new InvalidOperationException("Nicht autorisiert – Registrierung ungültig (ggf. neu registrieren).");
+            throw new InvalidOperationException(
+                "Nicht autorisiert – Registrierung oder Maschinenzertifikat ungültig (ggf. neu registrieren).");
         resp.EnsureSuccessStatusCode();
 
         return await resp.Content.ReadFromJsonAsync<PollResponse>(ct)

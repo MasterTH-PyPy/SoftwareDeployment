@@ -6,6 +6,7 @@
 @inject IDirectoryService Ad
 @inject IJSRuntime JS
 @inject PackageStorage Storage
+@inject UploadSessionStore Uploads
 @inject Microsoft.Extensions.Options.IOptions<ServerOptions> Options
 @inject AuditService Audit
 
@@ -92,11 +93,7 @@
         </div>
         <div class="field">
             <label>Agent-ZIP</label>
-            <InputFile OnChange="OnAgentFileSelected" />
-            @if (_agentFile is not null)
-            {
-                <span class="muted mono">@_agentFile.Name</span>
-            }
+            <ChunkedFileInput @ref="_agentInput" Accept=".zip" />
         </div>
     </div>
     <div class="field">
@@ -231,7 +228,8 @@
     private bool _cssSaved;
     private string _previewSrcDoc = "";
 
-    private IBrowserFile? _agentFile;
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+    private ChunkedFileInput? _agentInput;
     private string _agentVersion = "";
     private string _agentCurrentVersion = "";
     private bool _agentUpdateEnabled;
@@ -272,12 +270,11 @@
             $"{(_adEnabled ? "aktiv" : "inaktiv")}, Gruppe: {(string.IsNullOrWhiteSpace(_adAdminGroup) ? "—" : _adAdminGroup)}");
     }
 
-    private void OnAgentFileSelected(InputFileChangeEventArgs e) => _agentFile = e.File;
 
     private async Task SaveAgentUpdate()
     {
         _agentMsg = null;
-        if (_agentFile is not null)
+        if (_agentInput is not null && _agentInput.HasFile)
         {
             if (string.IsNullOrWhiteSpace(_agentVersion))
             {
@@ -287,10 +284,11 @@
             _agentBusy = true;
             try
             {
-                long max = Options.Value.MaxUploadMegabytes * 1024 * 1024;
-                StoredPayload stored;
-                await using (var stream = _agentFile.OpenReadStream(max))
-                    stored = await Storage.SaveAsync(stream);
+                int uid = (await AuthState!).User.UserId()
+                          ?? throw new InvalidOperationException("Kein Benutzerkonto in der Sitzung.");
+                string uploadId = await _agentInput.UploadAsync();
+                (StoredPayload stored, _) = await Uploads.CommitAsync(uploadId, uid);
+                await _agentInput.CompletedAsync();
 
                 string? previous = await SettingsSvc.SaveAgentUpdateAsync(
                     _agentVersion.Trim(), stored.StoredName, stored.Sha256, stored.Size);
@@ -298,7 +296,6 @@
 
                 _agentUpdateEnabled = true;
                 _agentCurrentVersion = _agentVersion.Trim();
-                _agentFile = null;
                 _agentOk = true; _agentMsg = "Agent-Update gespeichert und aktiv.";
                 await Audit.LogAsync("Agent-Update hochgeladen", null, $"Version {_agentCurrentVersion}");
             }

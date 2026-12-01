@@ -1,0 +1,110 @@
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* File picker whose bytes are uploaded in chunks over HTTPS (resumable), not via
+   the Blazor circuit. The parent calls UploadAsync() and receives an upload id,
+   which it commits with UploadSessionStore.CommitAsync(). *@
+
+<input type="file" @ref="_input" accept="@Accept" disabled="@_busy" />
+@if (FileName is not null)
+{
+    <span class="muted mono">@FileName (@FormatSize(FileSize))@(_resumable && !_busy ? " – wird fortgesetzt" : "")</span>
+}
+@if (_busy || _done > 0)
+{
+    <div style="margin-top:.35rem;">
+        <progress max="@FileSize" value="@_done" style="width:100%;"></progress>
+        <span class="muted" style="font-size:.8rem;">@FormatSize(_done) von @FormatSize(FileSize)</span>
+    </div>
+}
+
+@code {
+    [Parameter] public string? Accept { get; set; }
+    [Parameter] public EventCallback<(string Name, long Size)> OnChosen { get; set; }
+
+    public string? FileName { get; private set; }
+    public long FileSize { get; private set; }
+    public bool HasFile => FileName is not null;
+
+    private ElementReference _input;
+    private DotNetObjectReference<ChunkedFileInput>? _ref;
+    private bool _busy;
+    private bool _resumable;
+    private long _done;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _ref = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("sdChunkedUpload.bind", _input, _ref);
+    }
+
+    [JSInvokable]
+    public async Task OnFileChosen(string? name, long size, bool resumable)
+    {
+        FileName = name;
+        FileSize = size;
+        _resumable = resumable;
+        _done = 0;
+        if (name is not null) await OnChosen.InvokeAsync((name, size));
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public Task OnUploadProgress(long received, long size)
+    {
+        _done = received;
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Uploads (or resumes) the selected file; returns the upload id.</summary>
+    public async Task<string> UploadAsync()
+    {
+        _busy = true;
+        StateHasChanged();
+        try
+        {
+            // Large files take long: no default 1-minute interop timeout here.
+            return await JS.InvokeAsync<string>("sdChunkedUpload.upload", TimeSpan.FromHours(12), _input, _ref);
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>The server has taken over the upload: drop the resume marker.</summary>
+    public async Task CompletedAsync(bool clearSelection = true)
+    {
+        await JS.InvokeVoidAsync("sdChunkedUpload.forget", _input);
+        if (clearSelection)
+        {
+            await JS.InvokeVoidAsync("sdChunkedUpload.clear", _input);
+            FileName = null; FileSize = 0; _done = 0; _resumable = false;
+        }
+    }
+
+    /// <summary>Discard the partial upload on the server and the resume marker.</summary>
+    public async Task DiscardAsync()
+    {
+        await JS.InvokeVoidAsync("sdChunkedUpload.discard", _input);
+        _done = 0; _resumable = false;
+    }
+
+    private static string FormatSize(long bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB"];
+        double size = bytes; int u = 0;
+        while (size >= 1024 && u < units.Length - 1) { size /= 1024; u++; }
+        return $"{size:0.#} {units[u]}";
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _ref?.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}

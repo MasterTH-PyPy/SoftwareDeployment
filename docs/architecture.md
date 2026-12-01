@@ -108,12 +108,77 @@ installers/ server/  Inno-Setup + build-server.ps1
 - **Least Privilege**: Server-Dienstkonto benötigt nur AD-Leserechte; der
   Client-Agent führt mit minimalen lokalen Installationsrechten aus.
 
+## Upload großer Pakete
+
+Paketdateien und Agent-Updates werden nicht über die Blazor-Verbindung, sondern
+in Teilen (8 MB) über `/admin-api/uploads` übertragen:
+
+1. `POST /admin-api/uploads` `{fileName, size}` → `uploadId`
+2. `PUT /admin-api/uploads/{id}?offset=N` mit dem Teilstück (Rohdaten)
+   – passt der Offset nicht, antwortet der Server mit `409` und dem aktuellen Stand.
+3. `GET /admin-api/uploads/{id}` liefert den Stand (zum Fortsetzen).
+4. Die Seite übernimmt den fertigen Upload serverseitig (SHA-256, Verschieben in
+   den Paketspeicher).
+
+Der Browser merkt sich die Upload-ID pro Datei; wird nach Abbruch/Neuladen
+dieselbe Datei erneut gewählt, geht es an der abgebrochenen Stelle weiter.
+Netzaussetzer werden automatisch wiederholt. Unfertige Uploads werden nach 24 h
+ohne Aktivität gelöscht (`data/uploads`). Die Endpunkte verlangen eine
+Anmeldung, den Header `X-SD-Upload` und gleiche Herkunft (Schutz gegen CSRF);
+Uploads gehören dem Benutzer, der sie begonnen hat. Das SignalR-Nachrichtenlimit
+liegt dadurch nur noch bei 1 MB.
+
+## Maschinenzertifikate (mTLS)
+
+Optional melden sich Agents zusätzlich zum API-Key mit dem Computerzertifikat an
+(z. B. per AD CS Auto-Enrollment, Vorlage „Computer“). Der Agent sucht in
+`LocalMachine\My` ein gültiges Zertifikat mit privatem Schlüssel, Zweck
+„Client-Authentifizierung“ und dem Computernamen als CN/DNS-Name und legt es vor,
+wenn der Server danach fragt.
+
+Konfiguration in `appsettings.json`:
+
+```json
+"ClientCertificates": {
+  "Mode": "Optional",              // Off | Optional | Required
+  "TrustedIssuerThumbprints": [],  // leer = jede vom Server vertraute CA
+  "CheckRevocation": true
+},
+"Kestrel": {
+  "Endpoints": {
+    "Https":       { "Url": "https://0.0.0.0:8443" },
+    "HttpsAgents": { "Url": "https://0.0.0.0:8444", "ClientCertificateMode": "AllowCertificate" }
+  }
+}
+```
+
+Empfohlen ist ein eigener Port für die Agents: Fordert der Port der
+Weboberfläche Client-Zertifikate an, zeigen Browser ggf. eine
+Zertifikatsauswahl. Die Agents werden dann mit `https://server:8444`
+registriert.
+
+Prüfung pro Anfrage: Gültigkeitszeitraum, Zweck, Name = Computername des Clients
+(`PC01` oder `PC01.domäne`), Kette zu einer vertrauenswürdigen (optional
+bestimmten) CA, Sperrstatus. Das erste gültige Zertifikat wird an den Client
+gebunden; eine Verlängerung mit neuem Thumbprint wird übernommen und im Audit-Log
+vermerkt.
+
+- **Optional:** Clients ohne Zertifikat funktionieren weiter. Hat ein Client
+  einmal ein Zertifikat gebunden, muss er es immer vorlegen.
+- **Required:** Registrierung und alle Client-Anfragen nur mit gültigem
+  Zertifikat.
+- Eine Neuregistrierung mit gültigem Zertifikat für denselben Computernamen gilt
+  als Nachweis, die Freigabe bleibt erhalten.
+- Super-Admins können die Bindung auf der Client-Seite lösen (z. B. nach einer
+  Umbenennung).
+- Die Agent-GUI läuft als normaler Benutzer und hat keinen Zugriff auf den
+  privaten Schlüssel des Computers; bei `Required` funktionieren ihre
+  Server-Abfragen daher nicht, der Dienst ist davon nicht betroffen.
+
 ## Bekannte Grenzen / nächste Schritte
 
 - Schema wird aktuell per `EnsureCreated()` erzeugt; für spätere Änderungen auf
   EF-Core-Migrationen umstellen.
-- Große Nutzdaten laufen beim Upload derzeit über den Blazor-Circuit; später
-  besser ein dedizierter gechunkter Upload-Endpunkt.
-- Re-Registrierung erfolgt per Upsert über Maschinenname+Domäne; für höhere
-  Sicherheit später Maschinenzertifikate (mTLS) erwägen.
+- mTLS hinter einem Reverse-Proxy (TLS-Terminierung am Proxy) wird nicht
+  unterstützt; Agents müssen direkt mit Kestrel sprechen.
 - Client (Dienst + GUI) und Client-Installer folgen als Nächstes.

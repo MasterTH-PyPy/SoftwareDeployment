@@ -3,6 +3,7 @@
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
 @inject GroupService Groups
 @inject AuditService Audit
+@inject ClientCertificateValidator Certs
 
 @if (_denied)
 {
@@ -30,6 +31,34 @@ else
             <div class="field"><label>Agent-Version</label><div class="mono">@_client.AgentVersion</div></div>
             <div class="field"><label>Zuletzt gesehen</label><div class="mono">@Fmt.Local(_client.LastSeenUtc, "dd.MM.yy HH:mm:ss")</div></div>
         </div>
+        @if (Certs.Enabled || _client.CertificateThumbprint is not null)
+        {
+            <div class="field-row">
+                <div class="field">
+                    <label>Maschinenzertifikat (mTLS)</label>
+                    @if (_client.CertificateThumbprint is null)
+                    {
+                        <div class="muted">Noch keines gebunden@(Certs.Options.Mode == ClientCertificateMode.Required ? " – Anfragen ohne Zertifikat werden abgewiesen." : ".")</div>
+                    }
+                    else
+                    {
+                        <div class="mono" style="font-size:.85rem;">@_client.CertificateSubject</div>
+                        <div class="mono muted" style="font-size:.8rem;">
+                            @_client.CertificateThumbprint
+                            @if (_client.CertificateNotAfterUtc is DateTime na)
+                            {
+                                <span> · gültig bis @Fmt.Local(na, "dd.MM.yyyy")</span>
+                            }
+                        </div>
+                        @if (_isSuper)
+                        {
+                            <button class="btn btn-sm" style="margin-top:.4rem;" @onclick="UnbindCertificate"
+                                    title="Nötig z. B. nach Umbenennung oder Neuinstallation ohne das bisherige Zertifikat">Bindung lösen</button>
+                        }
+                    }
+                </div>
+            </div>
+        }
     </div>
 
     <div class="card">
@@ -325,6 +354,21 @@ else
             .Select(v => new PackageRow(v.PackageId, v.Package.Name, v.Version))
             .ToListAsync();
         _forcable = forcable.OrderBy(p => p.Name).ToList();
+    }
+
+    private async Task UnbindCertificate()
+    {
+        if (!_isSuper) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var c = await db.Clients.FindAsync(Id);
+        if (c is null) return;
+        string? old = c.CertificateThumbprint;
+        c.CertificateThumbprint = null;
+        c.CertificateSubject = null;
+        c.CertificateNotAfterUtc = null;
+        await db.SaveChangesAsync();
+        await Audit.LogAsync("Zertifikatsbindung gelöst", $"{c.Domain}\\{c.MachineName}", old);
+        await LoadAsync();
     }
 
     private async Task Force(int packageId)
