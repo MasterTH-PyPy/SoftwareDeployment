@@ -29,6 +29,9 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
         return u.ToLowerInvariant();
     }
 
+    /// <summary>Fresh random security stamp (see <see cref="AppUserEntity.SecurityStamp"/>).</summary>
+    public static string NewSecurityStamp() => Guid.NewGuid().ToString("N");
+
     public async Task<bool> AnyUsersAsync(CancellationToken ct = default)
     {
         await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
@@ -79,6 +82,7 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
                 IsActive = true,
                 IsBuiltIn = false,
                 CreatedUtc = DateTime.UtcNow,
+                SecurityStamp = NewSecurityStamp(),
             };
             db.Users.Add(user);
             await db.SaveChangesAsync(ct);
@@ -88,7 +92,11 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
         if (user.IsBuiltIn || user.AuthSource != AuthSource.ActiveDirectory)
             return user; // never convert the built-in admin or an existing local account
 
-        user.Role = role;
+        if (user.Role != role)
+        {
+            user.Role = role;
+            user.SecurityStamp = NewSecurityStamp(); // role changed in AD: end other sessions
+        }
         if (!string.IsNullOrWhiteSpace(displayName)) user.DisplayName = displayName!.Trim();
         await db.SaveChangesAsync(ct);
         return user;
@@ -135,6 +143,7 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
             IsActive = true,
             IsBuiltIn = false,
             CreatedUtc = DateTime.UtcNow,
+            SecurityStamp = NewSecurityStamp(),
         };
         db.Users.Add(user);
         await db.SaveChangesAsync(ct);
@@ -159,6 +168,7 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
         AppUserEntity? user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
         if (user is null) return;
         user.PasswordHash = PasswordHasher.Hash(password);
+        user.SecurityStamp = NewSecurityStamp(); // log out all existing sessions
         await db.SaveChangesAsync(ct);
     }
 
@@ -167,7 +177,11 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
         await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
         AppUserEntity? user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
         if (user is null || user.IsBuiltIn) return; // never disable the built-in admin
-        user.IsActive = active;
+        if (user.IsActive != active)
+        {
+            user.IsActive = active;
+            user.SecurityStamp = NewSecurityStamp();
+        }
         await db.SaveChangesAsync(ct);
     }
 
@@ -176,7 +190,11 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
         await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
         AppUserEntity? user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
         if (user is null || user.IsBuiltIn) return; // built-in admin stays SuperAdmin
-        user.Role = role;
+        if (user.Role != role)
+        {
+            user.Role = role;
+            user.SecurityStamp = NewSecurityStamp();
+        }
         await db.SaveChangesAsync(ct);
     }
 
@@ -223,6 +241,7 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
                 IsActive = true,
                 IsBuiltIn = true,
                 CreatedUtc = DateTime.UtcNow,
+                SecurityStamp = NewSecurityStamp(),
             });
             await db.SaveChangesAsync(ct);
             return;
@@ -256,12 +275,14 @@ public sealed class UserService(IDbContextFactory<DeploymentDbContext> dbFactory
                 IsActive = true,
                 IsBuiltIn = true,
                 CreatedUtc = DateTime.UtcNow,
+                SecurityStamp = NewSecurityStamp(),
             });
         }
         else
         {
             admin.PasswordHash = bootstrapHash;
             admin.IsActive = true;
+            admin.SecurityStamp = NewSecurityStamp(); // console reset ends existing sessions
         }
         await db.SaveChangesAsync(ct);
     }

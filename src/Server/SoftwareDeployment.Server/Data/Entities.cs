@@ -201,6 +201,13 @@ public sealed class AppUserEntity
 
     public DateTime CreatedUtc { get; set; }
     public DateTime? LastLoginUtc { get; set; }
+
+    /// <summary>
+    /// Random value that changes whenever the account's credentials or privileges
+    /// change (password, role, active state). It is copied into the login cookie;
+    /// a mismatch invalidates every existing session of that user.
+    /// </summary>
+    public string? SecurityStamp { get; set; }
 }
 
 /// <summary>Single-row table holding global server configuration.</summary>

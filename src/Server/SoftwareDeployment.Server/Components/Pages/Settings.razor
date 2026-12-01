@@ -183,6 +183,7 @@
     }
     @* Plain form post: identifies the signed-in user server-side and verifies the old password. *@
     <form method="post" action="/account/password">
+        <AntiforgeryToken />
         <div class="field-row">
             <div class="field">
                 <label for="old">Aktuelles Kennwort</label>

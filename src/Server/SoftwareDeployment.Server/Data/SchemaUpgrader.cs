@@ -38,6 +38,7 @@ public static class SchemaUpgrader
         ("Settings", "AdLoginEnabled", "INTEGER NOT NULL DEFAULT 0"),
         ("Settings", "AdAdminGroup", "TEXT"),
         ("Settings", "SuperAdminLogins", "TEXT"),
+        ("Users", "SecurityStamp", "TEXT"),
     };
 
     /// <summary>Tables introduced after the first release; created on existing DBs.

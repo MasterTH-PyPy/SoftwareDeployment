@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using SoftwareDeployment.Server;
 using SoftwareDeployment.Server.Api;
@@ -65,6 +67,18 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         o.LogoutPath = "/account/logout";
         o.ExpireTimeSpan = TimeSpan.FromHours(8);
         o.SlidingExpiration = true;
+
+        // Re-check every cookie against the database: a deactivated user, a role
+        // change or a password reset ends existing sessions immediately.
+        o.Events.OnValidatePrincipal = async ctx =>
+        {
+            UserService users = ctx.HttpContext.RequestServices.GetRequiredService<UserService>();
+            if (!await SessionValidator.IsValidAsync(ctx.Principal, users, ctx.HttpContext.RequestAborted))
+            {
+                ctx.RejectPrincipal();
+                await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+        };
     });
 builder.Services.AddAuthorization();
 
@@ -84,6 +98,16 @@ builder.WebHost.ConfigureKestrel(k =>
     k.Limits.MaxRequestBodySize = serverOptions.MaxUploadMegabytes * 1024 * 1024;
 });
 
+// Honour X-Forwarded-For/-Proto only from trusted proxies. By default that is
+// loopback only; add a reverse proxy via "ForwardedHeaders:KnownProxies" (list of IPs).
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (string ip in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [])
+        if (System.Net.IPAddress.TryParse(ip, out System.Net.IPAddress? addr))
+            o.KnownProxies.Add(addr);
+});
+
 builder.Services.AddHsts(o =>
 {
     o.MaxAge = TimeSpan.FromDays(365);
@@ -95,6 +119,29 @@ var app = builder.Build();
 await DbInitializer.InitializeAsync(app);
 
 // ---- middleware pipeline ----------------------------------------------------
+app.UseForwardedHeaders();
+
+// Baseline security headers. The CSP forbids inline/external scripts (Blazor needs
+// only 'self'), external images/fonts/styles (which also blocks data exfiltration
+// via url() in custom CSS) and framing by other sites. Inline styles stay allowed
+// for style attributes and the admin's custom CSS block.
+app.Use(async (ctx, next) =>
+{
+    IHeaderDictionary h = ctx.Response.Headers;
+    h["X-Content-Type-Options"] = "nosniff";
+    h["X-Frame-Options"] = "SAMEORIGIN";
+    h["Referrer-Policy"] = "same-origin";
+    h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    if (!app.Environment.IsDevelopment()) // dev tooling (browser refresh) injects inline script
+    {
+        h["Content-Security-Policy"] =
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+            "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; " +
+            "frame-ancestors 'self'; form-action 'self'; base-uri 'self'; object-src 'none'";
+    }
+    await next();
+});
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/error", createScopeForErrors: true);
@@ -108,15 +155,17 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 // Gate the admin web interface: anything that is not the client API, the login
-// endpoints, the Blazor framework plumbing or a static asset requires a logged-in
+// endpoints, the Blazor framework scripts or a static asset requires a logged-in
 // admin. The client API authenticates itself with its own header credentials.
+// The SignalR circuit endpoint (/_blazor) is NOT public: the login page is static
+// SSR and needs no circuit, so anonymous users cannot open circuits (and push
+// large hub messages) at all.
 app.Use(async (ctx, next) =>
 {
     PathString p = ctx.Request.Path;
     bool isPublic =
         p.StartsWithSegments("/api") ||
         p.StartsWithSegments("/account") ||
-        p.StartsWithSegments("/_blazor") ||
         p.StartsWithSegments("/_framework") ||
         p.StartsWithSegments("/_content") ||
         p.StartsWithSegments("/css") ||
