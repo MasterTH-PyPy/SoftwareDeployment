@@ -344,3 +344,21 @@ html[data-theme="light"] .brand-title { color: #fff; }
     cursor: pointer;
 }
 .theme-toggle:hover { color: var(--primary-hover); border-color: var(--primary); }
+
+/* ---- tabs ---- */
+.tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--border); margin: 0 0 1rem; }
+.tab {
+    background: none; border: none; border-bottom: 2px solid transparent; color: var(--text-muted);
+    padding: .55rem .9rem; font: inherit; cursor: pointer; margin-bottom: -1px;
+}
+.tab:hover { color: var(--text, inherit); }
+.tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+/* ---- dependency tree ---- */
+.dep-tree { list-style: none; margin: .25rem 0 0; padding-left: 1.1rem; border-left: 1px dashed var(--border-strong); }
+.card > .dep-tree { border-left: none; padding-left: 0; }
+.dep-tree li { margin: .2rem 0; }
+.dep-node { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; padding: .15rem 0; }
+.dep-add { display: flex; gap: .5rem; align-items: center; margin: .5rem 0; flex-wrap: wrap; }
+.dep-add select { max-width: 360px; }
+.btn-icon { padding: .05rem .45rem; line-height: 1.3; }

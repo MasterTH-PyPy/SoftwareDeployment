@@ -35,6 +35,18 @@ else
         <div class="alert alert-info">Freigegebenes Paket – nur Ansicht.</div>
     }
 
+    <div class="tabs" role="tablist">
+        @foreach (var (key, label) in Tabs)
+        {
+            string k = key;
+            <button type="button" role="tab" class="tab @(_tab == k ? "active" : "")" aria-selected="@(_tab == k)"
+                    @onclick="() => _tab = k">@label</button>
+        }
+    </div>
+
+    @if (_tab == "general")
+    {
+
     <div class="card">
         <div class="field-row">
             <div class="field">
@@ -96,8 +108,11 @@ else
         }
         <button class="btn btn-primary" @onclick="SaveExecution">Speichern</button>
     </div>
+    }
+    }
 
-    <!-- ---- dependencies / maintenance window / staged rollout ---- -->
+    @if (_tab == "deps")
+    {
     <div class="card">
         <h2>Abhängigkeiten</h2>
         <p class="muted" style="font-size:.85rem;">
@@ -105,25 +120,52 @@ else
             (z. B. VC++-Runtime vor der Anwendung). Fehlende Abhängigkeiten werden zuerst verteilt –
             auch wenn sie dem Client nicht zugewiesen sind; dieses Paket folgt beim nächsten Poll.
         </p>
-        @if (_otherPackages.Count == 0)
+        @if (_depError is not null)
         {
-            <div class="table-empty">Keine weiteren Pakete vorhanden.</div>
+            <div class="alert alert-danger">@_depError</div>
+        }
+
+        @{ var top = _graph.GetValueOrDefault(Id) ?? new List<int>(); }
+        @if (top.Count == 0)
+        {
+            <div class="table-empty">Keine Abhängigkeiten.</div>
         }
         else
         {
-            <div style="display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;">
-                @foreach (var op in _otherPackages)
+            <ul class="dep-tree">
+                @foreach (int d in top)
                 {
-                    int pid = op.Id;
-                    <div class="checkbox">
-                        <input type="checkbox" id="dep-@pid" checked="@_dependsOn.Contains(pid)"
-                               @onchange="e => ToggleDependency(pid, (bool)(e.Value ?? false))" />
-                        <label for="dep-@pid" style="margin:0;">@op.Name@(op.IsEnabled ? "" : " (inaktiv)")</label>
-                    </div>
+                    @RenderNode(d, Id, Id + "/" + d, new HashSet<int> { Id })
                 }
-            </div>
+            </ul>
         }
 
+        @if (_canEdit)
+        {
+            var candidates = Candidates(Id);
+            <div class="dep-add">
+                <select @bind="_addChoiceTop">
+                    <option value="0">— Paket als Abhängigkeit hinzufügen —</option>
+                    @foreach (var c in candidates)
+                    {
+                        <option value="@c.Id">@c.Name@(c.IsEnabled ? "" : " (inaktiv)")</option>
+                    }
+                </select>
+                <button class="btn btn-primary btn-sm" disabled="@(_addChoiceTop == 0)"
+                        @onclick="() => AddDependency(Id, _addChoiceTop)">Hinzufügen</button>
+            </div>
+        }
+        <p class="muted" style="font-size:.8rem;margin-top:.75rem;">
+            Unter jedem Eintrag stehen dessen eigene Abhängigkeiten. Mit „+“ ergänzt du sie direkt dort
+            (gespeichert am jeweiligen Paket, sofern du es bearbeiten darfst). Zirkuläre Abhängigkeiten
+            werden nicht angeboten.
+        </p>
+    </div>
+    }
+
+    @if (_tab == "rollout" && _canEdit)
+    {
+    <div class="card">
         <h2 style="margin-top:1.25rem;">Wartungsfenster</h2>
         <div class="field-row">
             <div class="field" style="max-width:160px;">
@@ -192,7 +234,12 @@ else
             <button class="btn btn-primary" @onclick="SaveRules">Speichern</button>
         </div>
     </div>
+    }
 
+    @if (_tab == "versions")
+    {
+    @if (_canEdit)
+    {
     <!-- ---- upload new version ---- -->
     <div class="card">
         <h2>Neue Version hochladen</h2>
@@ -271,6 +318,7 @@ else
     </div>
     }
 
+    }
     <!-- ---- versions ---- -->
     <div class="card">
         <h2>Versionen (@_versions.Count)</h2>
@@ -339,7 +387,9 @@ else
         }
     </div>
 
-    @if (_isSuper)
+    }
+
+    @if (_tab == "assign" && _isSuper)
     {
     <!-- ---- assignments ---- -->
     <div class="card">
@@ -476,9 +526,27 @@ else
 
     // dependencies / window / staged rollout
     private static readonly string[] DayNames = ["", "Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-    private List<PackageEntity> _otherPackages = new();
     private List<ClientGroupEntity> _groups = new();
-    private HashSet<int> _dependsOn = new();
+    private string _tab = "general";
+    private IEnumerable<(string Key, string Label)> Tabs
+    {
+        get
+        {
+            yield return ("general", "Allgemein");
+            yield return ("deps", $"Abhängigkeiten ({(_graph.GetValueOrDefault(Id)?.Count ?? 0)})");
+            if (_canEdit) yield return ("rollout", "Wartung & Rollout");
+            yield return ("versions", $"Versionen ({_versions.Count})");
+            if (_isSuper) yield return ("assign", $"Zuweisungen ({_assignments.Count})");
+        }
+    }
+
+    // dependency tree: all packages (names) + full dependency graph
+    private Dictionary<int, PackageEntity> _allPkgs = new();
+    private Dictionary<int, List<int>> _graph = new();
+    private int _addChoiceTop;
+    private string? _addPath;     // node whose "+" picker is open
+    private int _addChoice;
+    private string? _depError;
     private TimeOnly? _windowStart;
     private TimeOnly? _windowEnd;
     private HashSet<int> _windowDays = new();
@@ -544,7 +612,6 @@ else
             .OrderByDescending(v => v.CreatedAtUtc)
             .ToListAsync();
 
-        _dependsOn = RolloutRules.ParseIds(_package.DependsOnPackageIds).ToHashSet();
         _windowStart = RolloutRules.TryParseTime(_package.WindowStart, out var ws) ? ws : null;
         _windowEnd = RolloutRules.TryParseTime(_package.WindowEnd, out var we) ? we : null;
         _windowDays = RolloutRules.ParseIds(_package.WindowDays).Where(d => d is >= 1 and <= 7).ToHashSet();
@@ -554,11 +621,10 @@ else
         _pilotEndsUtc = cur is null ? null : RolloutRules.PilotEndsUtc(_package, cur);
         if (_pilotEndsUtc <= DateTime.UtcNow) _pilotEndsUtc = null;
 
-        _otherPackages = await db.Packages
-            .Where(p => p.Id != Id && (p.ApprovalStatus == PackageApprovalStatus.Approved || _isSuper || p.OwnerUserId == _uid))
-            .OrderBy(p => p.Name)
-            .ToListAsync();
         _groups = await db.ClientGroups.OrderBy(g => g.Name).ToListAsync();
+
+        _allPkgs = await db.Packages.ToDictionaryAsync(p => p.Id);
+        _graph = _allPkgs.Values.ToDictionary(p => p.Id, p => RolloutRules.ParseIds(p.DependsOnPackageIds));
 
         _assignments = await db.Assignments
             .Where(a => a.PackageId == Id)
@@ -600,10 +666,135 @@ else
         await LoadAsync();
     }
 
-    private void ToggleDependency(int packageId, bool on)
+    // ---- dependency tree ------------------------------------------------
+
+    private bool CanEditPackage(int packageId)
+        => _isSuper || (_allPkgs.TryGetValue(packageId, out var p) && _uid is not null && p.OwnerUserId == _uid);
+
+    private bool CanSee(PackageEntity p)
+        => p.ApprovalStatus == PackageApprovalStatus.Approved || _isSuper || p.OwnerUserId == _uid;
+
+    /// <summary>Packages that may be added as dependency of <paramref name="parentId"/>:
+    /// visible, not itself, not already there and not creating a cycle.</summary>
+    private List<PackageEntity> Candidates(int parentId)
     {
-        if (on) _dependsOn.Add(packageId); else _dependsOn.Remove(packageId);
-        _rulesSaved = false;
+        var existing = _graph.GetValueOrDefault(parentId) ?? new List<int>();
+        return _allPkgs.Values
+            .Where(p => p.Id != parentId && !existing.Contains(p.Id) && CanSee(p)
+                        && !RolloutRules.CreatesCycle(parentId, [p.Id], _graph))
+            .OrderBy(p => p.Name)
+            .ToList();
+    }
+
+    private string PkgName(int id) => _allPkgs.TryGetValue(id, out var p) ? p.Name : $"#{id} (gelöscht)";
+
+    private RenderFragment RenderNode(int pkgId, int parentId, string path, HashSet<int> ancestors) => __builder =>
+    {
+        bool loop = ancestors.Contains(pkgId);
+        var children = loop ? new List<int>() : (_graph.GetValueOrDefault(pkgId) ?? new List<int>());
+        bool exists = _allPkgs.TryGetValue(pkgId, out var pkg);
+        <li>
+            <div class="dep-node">
+                @if (exists)
+                {
+                    <a href="/packages/@pkgId">@pkg!.Name</a>
+                    @if (!pkg.IsEnabled) { <span class="badge badge-muted">inaktiv</span> }
+                }
+                else
+                {
+                    <span class="muted">@PkgName(pkgId)</span>
+                }
+                @if (parentId != Id)
+                {
+                    <span class="muted" style="font-size:.75rem;">(von @PkgName(parentId))</span>
+                }
+                @if (loop)
+                {
+                    <span class="badge badge-failed">Zyklus</span>
+                }
+                @if (exists && !loop && CanEditPackage(pkgId))
+                {
+                    <button class="btn btn-sm btn-icon" title="Unterabhängigkeit hinzufügen"
+                            @onclick="() => { _addPath = _addPath == path ? null : path; _addChoice = 0; }">+</button>
+                }
+                @if (CanEditPackage(parentId))
+                {
+                    <button class="btn btn-sm btn-icon" title="Abhängigkeit entfernen"
+                            @onclick="() => RemoveDependency(parentId, pkgId)">✕</button>
+                }
+            </div>
+            @if (_addPath == path)
+            {
+                var cand = Candidates(pkgId);
+                <div class="dep-add">
+                    <select @bind="_addChoice">
+                        <option value="0">— Abhängigkeit für @PkgName(pkgId) wählen —</option>
+                        @foreach (var c in cand)
+                        {
+                            <option value="@c.Id">@c.Name</option>
+                        }
+                    </select>
+                    <button class="btn btn-primary btn-sm" disabled="@(_addChoice == 0)"
+                            @onclick="() => AddDependency(pkgId, _addChoice)">Hinzufügen</button>
+                    <button class="btn btn-sm" @onclick="() => _addPath = null">Abbrechen</button>
+                </div>
+            }
+            @if (children.Count > 0)
+            {
+                var next = new HashSet<int>(ancestors) { pkgId };
+                <ul class="dep-tree">
+                    @foreach (int c in children)
+                    {
+                        @RenderNode(c, pkgId, path + "/" + c, next)
+                    }
+                </ul>
+            }
+        </li>
+    };
+
+    private async Task AddDependency(int parentId, int depId)
+    {
+        _depError = null;
+        if (depId <= 0 || !CanEditPackage(parentId)) return;
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var p = await db.Packages.FindAsync(parentId);
+        var dep = await db.Packages.FindAsync(depId);
+        if (p is null || dep is null || !CanSee(dep)) return;
+
+        // Re-check the cycle against the current database state.
+        Dictionary<int, List<int>> graph = (await db.Packages
+                .Select(x => new { x.Id, x.DependsOnPackageIds }).ToListAsync())
+            .ToDictionary(x => x.Id, x => RolloutRules.ParseIds(x.DependsOnPackageIds));
+        if (RolloutRules.CreatesCycle(parentId, [depId], graph))
+        {
+            _depError = $"„{dep.Name}“ hängt bereits (indirekt) von „{p.Name}“ ab – das wäre zirkulär.";
+            return;
+        }
+
+        var deps = RolloutRules.ParseIds(p.DependsOnPackageIds);
+        if (!deps.Contains(depId)) deps.Add(depId);
+        p.DependsOnPackageIds = RolloutRules.FormatIds(deps);
+        await db.SaveChangesAsync();
+        await Audit.LogAsync("Abhängigkeit hinzugefügt", p.Name, $"benötigt jetzt {dep.Name}");
+
+        _addChoiceTop = 0; _addPath = null; _addChoice = 0;
+        await LoadAsync();
+    }
+
+    private async Task RemoveDependency(int parentId, int depId)
+    {
+        _depError = null;
+        if (!CanEditPackage(parentId)) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var p = await db.Packages.FindAsync(parentId);
+        if (p is null) return;
+        var deps = RolloutRules.ParseIds(p.DependsOnPackageIds);
+        if (!deps.Remove(depId)) return;
+        p.DependsOnPackageIds = RolloutRules.FormatIds(deps);
+        await db.SaveChangesAsync();
+        await Audit.LogAsync("Abhängigkeit entfernt", p.Name, $"benötigt nicht mehr {PkgName(depId)}");
+        await LoadAsync();
     }
 
     private void ToggleDay(int day, bool on)
@@ -633,22 +824,7 @@ else
         var p = await db.Packages.FindAsync(Id);
         if (p is null) return;
 
-        // Reject dependency cycles (A needs B, B needs A).
-        Dictionary<int, List<int>> graph = (await db.Packages
-                .Where(x => x.Id != Id && x.DependsOnPackageIds != null)
-                .Select(x => new { x.Id, x.DependsOnPackageIds })
-                .ToListAsync())
-            .ToDictionary(x => x.Id, x => RolloutRules.ParseIds(x.DependsOnPackageIds));
-        var validIds = _otherPackages.Select(o => o.Id).ToHashSet();
-        var deps = _dependsOn.Where(validIds.Contains).ToList();
-        if (RolloutRules.CreatesCycle(Id, deps, graph))
-        {
-            _rulesError = "Diese Auswahl erzeugt eine zirkuläre Abhängigkeit (ein gewähltes Paket hängt selbst von diesem Paket ab).";
-            return;
-        }
-
         bool pilotWasOff = p.PilotGroupId is null;
-        p.DependsOnPackageIds = RolloutRules.FormatIds(deps);
         p.WindowStart = _windowStart?.ToString("HH:mm");
         p.WindowEnd = _windowEnd?.ToString("HH:mm");
         p.WindowDays = _windowDays.Count is 0 or 7 ? null : RolloutRules.FormatIds(_windowDays);
@@ -656,10 +832,9 @@ else
         p.RolloutDelayHours = _pilotGroupId > 0 ? _rolloutDelayHours : 0;
         await db.SaveChangesAsync();
 
-        string depNames = string.Join(", ", _otherPackages.Where(o => deps.Contains(o.Id)).Select(o => o.Name));
         string pilot = p.PilotGroupId is null ? "keine" : $"{_groups.FirstOrDefault(g => g.Id == p.PilotGroupId)?.Name} / {p.RolloutDelayHours} h";
         await Audit.LogAsync("Verteilregeln geändert", p.Name,
-            $"Abhängigkeiten: {(depNames.Length == 0 ? "keine" : depNames)}; Fenster: {RolloutRules.DescribeWindow(p)}; Pilot: {pilot}"
+            $"Fenster: {RolloutRules.DescribeWindow(p)}; Pilot: {pilot}"
             + (pilotWasOff && p.PilotGroupId is not null ? " (gilt ab der nächsten aktuell gesetzten Version)" : ""));
 
         _rulesSaved = true;
