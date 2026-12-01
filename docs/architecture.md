@@ -64,6 +64,22 @@ installers/ server/  Inno-Setup + build-server.ps1
 6. **Report**: Ergebnis (Status/Exitcode/Meldung) geht zurück; der Server führt
    Protokoll und aktualisiert den Installationsstand je Client.
 
+### Abhängigkeiten, Wartungsfenster, gestaffelte Verteilung
+
+- **Abhängigkeiten** (`Packages.DependsOnPackageIds`): Ein Paket wird erst
+  ausgeliefert, wenn alle Abhängigkeiten in ihrer aktuellen Version auf dem
+  Client installiert sind. Fehlende Abhängigkeiten liefert der Server zuerst aus
+  (auch ohne eigene Zuweisung); das abhängige Paket folgt beim nächsten Poll.
+  So bleibt die Reihenfolge strikt, obwohl der Agent Aufgaben parallel ausführt.
+  Zyklen werden beim Speichern abgelehnt.
+- **Wartungsfenster** (`WindowStart`/`WindowEnd`/`WindowDays`, Serverzeit):
+  außerhalb des Fensters werden keine Installationen ausgegeben; Fenster über
+  Mitternacht zählen zum Starttag. „Force" ignoriert das Fenster.
+- **Gestaffelte Verteilung** (`PilotGroupId`, `RolloutDelayHours`,
+  `PackageVersions.CurrentSinceUtc`): Eine neu aktuell gesetzte Version geht
+  zuerst nur an Clients der Pilotgruppe, nach Ablauf der Frist an alle. Die
+  Pilotphase kann im Web-Interface vorzeitig beendet werden.
+
 ## Datenmodell (SQLite)
 
 - `Clients` — Maschine, Domäne, Status, API-Key-Hash, zuletzt gesehen, Benutzer.

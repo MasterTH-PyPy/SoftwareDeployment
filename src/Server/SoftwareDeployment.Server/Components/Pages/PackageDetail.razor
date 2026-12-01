@@ -96,6 +96,102 @@ else
         <button class="btn btn-primary" @onclick="SaveExecution">Speichern</button>
     </div>
 
+    <!-- ---- dependencies / maintenance window / staged rollout ---- -->
+    <div class="card">
+        <h2>Abhängigkeiten</h2>
+        <p class="muted" style="font-size:.85rem;">
+            Diese Pakete müssen auf dem Client installiert sein, bevor dieses Paket verteilt wird
+            (z. B. VC++-Runtime vor der Anwendung). Fehlende Abhängigkeiten werden zuerst verteilt –
+            auch wenn sie dem Client nicht zugewiesen sind; dieses Paket folgt beim nächsten Poll.
+        </p>
+        @if (_otherPackages.Count == 0)
+        {
+            <div class="table-empty">Keine weiteren Pakete vorhanden.</div>
+        }
+        else
+        {
+            <div style="display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;">
+                @foreach (var op in _otherPackages)
+                {
+                    int pid = op.Id;
+                    <div class="checkbox">
+                        <input type="checkbox" id="dep-@pid" checked="@_dependsOn.Contains(pid)"
+                               @onchange="e => ToggleDependency(pid, (bool)(e.Value ?? false))" />
+                        <label for="dep-@pid" style="margin:0;">@op.Name@(op.IsEnabled ? "" : " (inaktiv)")</label>
+                    </div>
+                }
+            </div>
+        }
+
+        <h2 style="margin-top:1.25rem;">Wartungsfenster</h2>
+        <div class="field-row">
+            <div class="field" style="max-width:160px;">
+                <label>Von</label>
+                <input type="time" @bind="_windowStart" />
+            </div>
+            <div class="field" style="max-width:160px;">
+                <label>Bis</label>
+                <input type="time" @bind="_windowEnd" />
+            </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:.25rem 1rem;">
+            @for (int d = 1; d <= 7; d++)
+            {
+                int day = d;
+                <div class="checkbox">
+                    <input type="checkbox" id="day-@day" checked="@_windowDays.Contains(day)"
+                           @onchange="e => ToggleDay(day, (bool)(e.Value ?? false))" />
+                    <label for="day-@day" style="margin:0;">@DayNames[day]</label>
+                </div>
+            }
+        </div>
+        <span class="muted" style="font-size:.8rem;">
+            Leer = jederzeit. Uhrzeit des Servers. Endet das Fenster vor dem Beginn (z. B. 22:00–05:00),
+            läuft es über Mitternacht. Keine Tage gewählt = täglich. „Force" gilt sofort, unabhängig vom Fenster.
+        </span>
+
+        <h2 style="margin-top:1.25rem;">Gestaffelte Verteilung</h2>
+        <div class="field-row">
+            <div class="field" style="max-width:320px;">
+                <label>Pilotgruppe</label>
+                <select @bind="_pilotGroupId">
+                    <option value="0">— keine (alle sofort) —</option>
+                    @foreach (var g in _groups)
+                    {
+                        <option value="@g.Id">@g.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="field" style="max-width:220px;">
+                <label>Danach an alle nach (Stunden)</label>
+                <input type="number" min="1" @bind="_rolloutDelayHours" />
+            </div>
+        </div>
+        <span class="muted" style="font-size:.8rem;">
+            Eine neu aktuell gesetzte Version geht zuerst nur an die Clients der Pilotgruppe, nach Ablauf der
+            Frist an alle anderen. Clientgruppen pflegst du unter <a href="/groups">Gruppen</a>.
+        </span>
+        @if (_pilotEndsUtc is DateTime pe)
+        {
+            <div class="alert alert-info" style="margin-top:.75rem;">
+                Pilotphase der aktuellen Version läuft bis @pe.ToLocalTime().ToString("dd.MM.yyyy HH:mm").
+                <button class="btn btn-sm" style="margin-left:.5rem;" @onclick="EndPilotPhase">Jetzt an alle freigeben</button>
+            </div>
+        }
+
+        @if (_rulesError is not null)
+        {
+            <div class="alert alert-danger" style="margin-top:.75rem;">@_rulesError</div>
+        }
+        @if (_rulesSaved)
+        {
+            <div class="alert alert-success" style="margin-top:.75rem;">Gespeichert.</div>
+        }
+        <div style="margin-top:.75rem;">
+            <button class="btn btn-primary" @onclick="SaveRules">Speichern</button>
+        </div>
+    </div>
+
     <!-- ---- upload new version ---- -->
     <div class="card">
         <h2>Neue Version hochladen</h2>
@@ -380,6 +476,20 @@ else
     private string _blockingProcesses = "";
     private bool _execSaved;
 
+    // dependencies / window / staged rollout
+    private static readonly string[] DayNames = ["", "Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+    private List<PackageEntity> _otherPackages = new();
+    private List<ClientGroupEntity> _groups = new();
+    private HashSet<int> _dependsOn = new();
+    private TimeOnly? _windowStart;
+    private TimeOnly? _windowEnd;
+    private HashSet<int> _windowDays = new();
+    private int _pilotGroupId;
+    private int _rolloutDelayHours = 24;
+    private DateTime? _pilotEndsUtc;
+    private string? _rulesError;
+    private bool _rulesSaved;
+
     // upload form
     private string _version = "";
     private string _installerType = "Exe";
@@ -434,6 +544,22 @@ else
             .OrderByDescending(v => v.CreatedAtUtc)
             .ToListAsync();
 
+        _dependsOn = RolloutRules.ParseIds(_package.DependsOnPackageIds).ToHashSet();
+        _windowStart = RolloutRules.TryParseTime(_package.WindowStart, out var ws) ? ws : null;
+        _windowEnd = RolloutRules.TryParseTime(_package.WindowEnd, out var we) ? we : null;
+        _windowDays = RolloutRules.ParseIds(_package.WindowDays).Where(d => d is >= 1 and <= 7).ToHashSet();
+        _pilotGroupId = _package.PilotGroupId ?? 0;
+        _rolloutDelayHours = _package.RolloutDelayHours > 0 ? _package.RolloutDelayHours : 24;
+        var cur = _versions.FirstOrDefault(v => v.IsCurrent);
+        _pilotEndsUtc = cur is null ? null : RolloutRules.PilotEndsUtc(_package, cur);
+        if (_pilotEndsUtc <= DateTime.UtcNow) _pilotEndsUtc = null;
+
+        _otherPackages = await db.Packages
+            .Where(p => p.Id != Id && (p.ApprovalStatus == PackageApprovalStatus.Approved || _isSuper || p.OwnerUserId == _uid))
+            .OrderBy(p => p.Name)
+            .ToListAsync();
+        _groups = await db.ClientGroups.OrderBy(g => g.Name).ToListAsync();
+
         _assignments = await db.Assignments
             .Where(a => a.PackageId == Id)
             .OrderBy(a => a.TargetType).ThenBy(a => a.TargetName)
@@ -471,6 +597,83 @@ else
             await db.SaveChangesAsync();
         }
         _execSaved = true;
+        await LoadAsync();
+    }
+
+    private void ToggleDependency(int packageId, bool on)
+    {
+        if (on) _dependsOn.Add(packageId); else _dependsOn.Remove(packageId);
+        _rulesSaved = false;
+    }
+
+    private void ToggleDay(int day, bool on)
+    {
+        if (on) _windowDays.Add(day); else _windowDays.Remove(day);
+        _rulesSaved = false;
+    }
+
+    private async Task SaveRules()
+    {
+        if (!_canEdit) return;
+        _rulesError = null;
+        _rulesSaved = false;
+
+        if (_windowStart.HasValue != _windowEnd.HasValue)
+        {
+            _rulesError = "Für das Wartungsfenster bitte Beginn und Ende angeben (oder beides leer lassen).";
+            return;
+        }
+        if (_pilotGroupId > 0 && _rolloutDelayHours < 1)
+        {
+            _rulesError = "Die Frist bis zur Verteilung an alle muss mindestens 1 Stunde betragen.";
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var p = await db.Packages.FindAsync(Id);
+        if (p is null) return;
+
+        // Reject dependency cycles (A needs B, B needs A).
+        Dictionary<int, List<int>> graph = (await db.Packages
+                .Where(x => x.Id != Id && x.DependsOnPackageIds != null)
+                .Select(x => new { x.Id, x.DependsOnPackageIds })
+                .ToListAsync())
+            .ToDictionary(x => x.Id, x => RolloutRules.ParseIds(x.DependsOnPackageIds));
+        var validIds = _otherPackages.Select(o => o.Id).ToHashSet();
+        var deps = _dependsOn.Where(validIds.Contains).ToList();
+        if (RolloutRules.CreatesCycle(Id, deps, graph))
+        {
+            _rulesError = "Diese Auswahl erzeugt eine zirkuläre Abhängigkeit (ein gewähltes Paket hängt selbst von diesem Paket ab).";
+            return;
+        }
+
+        bool pilotWasOff = p.PilotGroupId is null;
+        p.DependsOnPackageIds = RolloutRules.FormatIds(deps);
+        p.WindowStart = _windowStart?.ToString("HH:mm");
+        p.WindowEnd = _windowEnd?.ToString("HH:mm");
+        p.WindowDays = _windowDays.Count is 0 or 7 ? null : RolloutRules.FormatIds(_windowDays);
+        p.PilotGroupId = _pilotGroupId > 0 ? _pilotGroupId : null;
+        p.RolloutDelayHours = _pilotGroupId > 0 ? _rolloutDelayHours : 0;
+        await db.SaveChangesAsync();
+
+        string depNames = string.Join(", ", _otherPackages.Where(o => deps.Contains(o.Id)).Select(o => o.Name));
+        string pilot = p.PilotGroupId is null ? "keine" : $"{_groups.FirstOrDefault(g => g.Id == p.PilotGroupId)?.Name} / {p.RolloutDelayHours} h";
+        await Audit.LogAsync("Verteilregeln geändert", p.Name,
+            $"Abhängigkeiten: {(depNames.Length == 0 ? "keine" : depNames)}; Fenster: {RolloutRules.DescribeWindow(p)}; Pilot: {pilot}"
+            + (pilotWasOff && p.PilotGroupId is not null ? " (gilt ab der nächsten aktuell gesetzten Version)" : ""));
+
+        _rulesSaved = true;
+        await LoadAsync();
+    }
+
+    private async Task EndPilotPhase()
+    {
+        if (!_canEdit) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await db.PackageVersions
+            .Where(v => v.PackageId == Id && v.IsCurrent)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.CurrentSinceUtc, (DateTime?)null));
+        await Audit.LogAsync("Pilotphase vorzeitig beendet", _package?.Name, null);
         await LoadAsync();
     }
 
@@ -617,6 +820,7 @@ else
                 PayloadSha256 = stored.Sha256,
                 PayloadSize = stored.Size,
                 IsCurrent = _makeCurrent,
+                CurrentSinceUtc = _makeCurrent ? DateTime.UtcNow : null,
                 CreatedAtUtc = DateTime.UtcNow,
             });
             await db.SaveChangesAsync();
@@ -676,8 +880,10 @@ else
             .Where(v => v.PackageId == Id && v.IsCurrent)
             .ExecuteUpdateAsync(s => s.SetProperty(v => v.IsCurrent, false));
         await db.PackageVersions
-            .Where(v => v.Id == versionId)
-            .ExecuteUpdateAsync(s => s.SetProperty(v => v.IsCurrent, true));
+            .Where(v => v.Id == versionId && v.PackageId == Id)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(v => v.IsCurrent, true)
+                .SetProperty(v => v.CurrentSinceUtc, (DateTime?)DateTime.UtcNow));
         await LoadAsync();
     }
 
