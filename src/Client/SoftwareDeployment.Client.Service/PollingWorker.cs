@@ -15,9 +15,15 @@ public sealed class PollingWorker : BackgroundService
     private const int MaxParallel = 4;
     private const int RetryAfterFailureSeconds = 30;
 
+    // Shortest gap between manual ("run now") wakes that are actually honored, so a
+    // caller cannot force a tight poll loop.
+    private const int ManualMinIntervalSeconds = 10;
+
     // Wake signal so a network change can trigger an immediate poll (catch up after
     // a reboot without WLAN / VPN that only comes up a while later).
     private readonly SemaphoreSlim _wake = new(0, 1);
+
+    private static DateTime _lastPollStartUtc = DateTime.MinValue;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -26,6 +32,7 @@ public sealed class PollingWorker : BackgroundService
 
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailability;
+        StartRunNowWaiter(stoppingToken);
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -68,6 +75,50 @@ public sealed class PollingWorker : BackgroundService
         AgentLog.Info("Agent-Dienst gestoppt.");
     }
 
+    /// <summary>
+    /// Create the "run now" event (Global namespace, SYSTEM-created so its default DACL
+    /// allows only SYSTEM + Administrators to signal it) and wake the poll loop whenever
+    /// it is signalled, subject to a short debounce. Degrades silently if unavailable.
+    /// </summary>
+    private void StartRunNowWaiter(CancellationToken stoppingToken)
+    {
+        EventWaitHandle runNow;
+        try
+        {
+            runNow = new EventWaitHandle(false, EventResetMode.AutoReset, DeploymentConstants.RunNowEventName, out _);
+        }
+        catch (Exception ex)
+        {
+            AgentLog.Warn("„Jetzt ausführen"-Signal nicht verfügbar: " + ex.Message);
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            using (runNow)
+            {
+                WaitHandle[] handles = { runNow, stoppingToken.WaitHandle };
+                while (!stoppingToken.IsCancellationRequested)
+                {
+                    int idx;
+                    try { idx = WaitHandle.WaitAny(handles); }
+                    catch { break; }
+                    if (idx == 1) break; // cancellation
+
+                    if ((DateTime.UtcNow - _lastPollStartUtc) >= TimeSpan.FromSeconds(ManualMinIntervalSeconds))
+                    {
+                        AgentLog.Info("„Jetzt ausführen" empfangen – Poll wird sofort ausgelöst.");
+                        Wake();
+                    }
+                    else
+                    {
+                        AgentLog.Info("„Jetzt ausführen" ignoriert (zu kurz nach dem letzten Poll).");
+                    }
+                }
+            }
+        }, stoppingToken);
+    }
+
     private void OnNetworkChanged(object? sender, EventArgs e) => Wake();
     private void OnNetworkAvailability(object? sender, System.Net.NetworkInformation.NetworkAvailabilityEventArgs e)
     {
@@ -83,6 +134,7 @@ public sealed class PollingWorker : BackgroundService
 
     private static async Task<int> PollOnceAsync(CancellationToken ct)
     {
+        _lastPollStartUtc = DateTime.UtcNow;
         AgentConfig cfg = AgentConfigStore.Load();
         if (!cfg.IsRegistered)
         {
