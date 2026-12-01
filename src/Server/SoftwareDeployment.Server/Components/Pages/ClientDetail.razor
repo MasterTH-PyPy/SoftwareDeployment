@@ -46,7 +46,13 @@ else
                     @foreach (var s in _states)
                     {
                         <tr>
-                            <td>@s.Name</td>
+                            <td>
+                                @s.Name
+                                @if (!string.IsNullOrEmpty(s.UninstallString))
+                                {
+                                    <br /><span class="muted mono" style="font-size:.8rem;" title="@s.UninstallString">Deinstall.: @Trunc(s.UninstallString!, 60)</span>
+                                }
+                            </td>
                             <td class="mono">@(string.IsNullOrEmpty(s.Version) ? "—" : s.Version)</td>
                             <td class="mono">@(string.IsNullOrEmpty(s.CurrentVersion) ? "—" : s.CurrentVersion)</td>
                             <td>
@@ -229,9 +235,11 @@ else
     private bool _canForce;
     private bool _denied;
 
-    private sealed record StateRow(int PackageId, string Name, string Version, string CurrentVersion, InstallResultStatus Status, DateTime UpdatedUtc, bool ForceRequested, bool UninstallRequested, bool HasUninstall);
+    private sealed record StateRow(int PackageId, string Name, string Version, string CurrentVersion, InstallResultStatus Status, DateTime UpdatedUtc, bool ForceRequested, bool UninstallRequested, bool HasUninstall, string? UninstallString);
     private sealed record PackageRow(int Id, string Name, string Version);
     private sealed record AssignedRow(string Name, string CurrentVersion, bool Enabled);
+
+    private static string Trunc(string s, int max) => s.Length <= max ? s : s[..max] + "…";
 
     private List<AssignedRow> _assigned = new();
     private int _sidCount;
@@ -282,7 +290,8 @@ else
                 x.s.Status, x.s.UpdatedAtUtc, x.s.ForceRequestedAtUtc != null,
                 x.s.UninstallRequestedAtUtc != null,
                 (x.s.UninstallString != null && x.s.UninstallString != "")
-                    || x.p.Versions.Any(v => v.IsCurrent && v.UninstallCommand != null && v.UninstallCommand != "")))
+                    || x.p.Versions.Any(v => v.IsCurrent && v.UninstallCommand != null && v.UninstallCommand != ""),
+                x.s.UninstallString))
             .ToListAsync();
         _states = states.OrderBy(r => r.Name).ToList();
 
