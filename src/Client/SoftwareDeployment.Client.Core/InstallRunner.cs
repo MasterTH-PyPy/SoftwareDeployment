@@ -89,7 +89,8 @@ public sealed class InstallRunner(DeploymentApiClient api)
 
             if (result.Status == InstallResultStatus.Success)
             {
-                string? discovered = UninstallDiscovery.FindNew(uninstallBefore, task.PackageName);
+                string? discovered = UninstallDiscovery.FindNew(uninstallBefore, task.PackageName)
+                    ?? UninstallDiscovery.FindByDisplayName(task.PackageName);
                 if (discovered is not null)
                 {
                     result.DiscoveredUninstall = discovered;
