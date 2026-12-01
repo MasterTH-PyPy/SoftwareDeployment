@@ -82,6 +82,13 @@ public sealed class DeploymentTaskDto
     /// <summary>Arguments appended to the install command (e.g. "/qn /norestart").</summary>
     public string Arguments { get; set; } = string.Empty;
 
+    /// <summary>
+    /// For an Uninstall task: a full command line to run as-is (the per-client string
+    /// the agent discovered in the registry). When set it takes precedence over
+    /// CommandFileName/Arguments; the agent runs it via the shell.
+    /// </summary>
+    public string? UninstallString { get; set; }
+
     /// <summary>Original payload file name, so the client can name its download.</summary>
     public string PayloadFileName { get; set; } = string.Empty;
 

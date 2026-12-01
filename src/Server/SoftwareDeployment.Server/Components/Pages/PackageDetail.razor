@@ -529,6 +529,14 @@ else
             string version = _version.Trim();
             if (string.IsNullOrEmpty(version))
                 version = PackageInspector.ReadVersion(storedPath, type)?.Trim() ?? "";
+
+            // If no uninstall command was entered, derive one for MSI from the ProductCode.
+            // (For EXE/NSIS/Inno the agent reports the real uninstall string per client.)
+            if (string.IsNullOrWhiteSpace(_uninstallCommand))
+            {
+                var (uc, ua) = PackageInspector.SuggestUninstall(storedPath, type);
+                if (uc is not null) { _uninstallCommand = uc; _uninstallArguments = ua ?? ""; }
+            }
             if (string.IsNullOrEmpty(version))
             {
                 Storage.Delete(stored.StoredName);

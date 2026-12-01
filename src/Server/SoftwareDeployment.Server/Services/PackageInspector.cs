@@ -55,6 +55,29 @@ public static class PackageInspector
         }
     }
 
+    /// <summary>
+    /// Best-effort uninstall command for a payload, or (null, null) if it cannot be
+    /// derived. Works for MSI (reads the ProductCode and builds <c>msiexec /x …</c>);
+    /// EXE/NSIS/Inno have no reliable uninstall string in the file, so they stay manual.
+    /// </summary>
+    public static (string? Command, string? Arguments) SuggestUninstall(string filePath, InstallerType type)
+    {
+        try
+        {
+            if (type == InstallerType.Msi && OperatingSystem.IsWindows())
+            {
+                string? code = ReadMsiProperty(filePath, "ProductCode");
+                if (!string.IsNullOrWhiteSpace(code))
+                    return ("msiexec", $"/x {code} /qn /norestart");
+            }
+        }
+        catch
+        {
+            // fall through to "not derivable"
+        }
+        return (null, null);
+    }
+
     private static string? ReadExeVersion(string filePath)
     {
         FileVersionInfo fvi = FileVersionInfo.GetVersionInfo(filePath);
@@ -65,6 +88,12 @@ public static class PackageInspector
 
     [SupportedOSPlatform("windows")]
     private static string? ReadMsiProductVersion(string filePath)
+        => ReadMsiProperty(filePath, "ProductVersion");
+
+    /// <summary>Reads a single value from the MSI Property table (e.g. ProductVersion,
+    /// ProductCode). Returns null when unavailable.</summary>
+    [SupportedOSPlatform("windows")]
+    private static string? ReadMsiProperty(string filePath, string property)
     {
         Type? t = Type.GetTypeFromProgID("WindowsInstaller.Installer");
         if (t is null) return null;
@@ -77,14 +106,15 @@ public static class PackageInspector
         {
             db = installer.OpenDatabase(filePath, 0); // msiOpenDatabaseModeReadOnly
             dynamic d = db!;
-            view = d.OpenView("SELECT `Value` FROM `Property` WHERE `Property`='ProductVersion'");
+            // Property is a fixed, server-controlled identifier (not user input).
+            view = d.OpenView($"SELECT `Value` FROM `Property` WHERE `Property`='{property}'");
             dynamic vw = view!;
             vw.Execute(null);
             record = vw.Fetch();
             if (record is null) return null;
             dynamic rec = record;
-            string? version = rec.StringData(1);
-            return string.IsNullOrWhiteSpace(version) ? null : version!.Trim();
+            string? value = rec.StringData(1);
+            return string.IsNullOrWhiteSpace(value) ? null : value!.Trim();
         }
         finally
         {

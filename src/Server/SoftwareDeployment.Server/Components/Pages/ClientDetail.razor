@@ -281,7 +281,8 @@ else
                 x.p.Versions.Where(v => v.IsCurrent).Select(v => v.Version).FirstOrDefault() ?? "",
                 x.s.Status, x.s.UpdatedAtUtc, x.s.ForceRequestedAtUtc != null,
                 x.s.UninstallRequestedAtUtc != null,
-                x.p.Versions.Any(v => v.IsCurrent && v.UninstallCommand != null && v.UninstallCommand != "")))
+                (x.s.UninstallString != null && x.s.UninstallString != "")
+                    || x.p.Versions.Any(v => v.IsCurrent && v.UninstallCommand != null && v.UninstallCommand != "")))
             .ToListAsync();
         _states = states.OrderBy(r => r.Name).ToList();
 

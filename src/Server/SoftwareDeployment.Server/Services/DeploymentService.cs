@@ -158,37 +158,62 @@ public sealed class DeploymentService(
             });
         }
 
-        // Uninstall tasks: run the version's uninstall command (no payload download).
+        // Uninstall tasks (no payload download). Prefer the per-client uninstall string
+        // the agent discovered in the registry; otherwise fall back to the version's
+        // manually defined uninstall command.
         if (uninstallPackageIds.Count > 0)
         {
             List<int> uninstallList = uninstallPackageIds.ToList();
-            List<PackageVersionEntity> uninstallVersions = await db.PackageVersions
-                .Include(v => v.Package)
-                .Where(v => v.IsCurrent && uninstallList.Contains(v.PackageId))
+
+            List<ClientPackageStateEntity> uninstallStates = await db.ClientPackageStates
+                .Where(s => s.ClientId == client.Id && uninstallList.Contains(s.PackageId))
                 .ToListAsync(ct);
 
-            foreach (PackageVersionEntity v in uninstallVersions)
+            Dictionary<int, PackageVersionEntity> versionByPkg = (await db.PackageVersions
+                .Include(v => v.Package)
+                .Where(v => v.IsCurrent && uninstallList.Contains(v.PackageId))
+                .ToListAsync(ct))
+                .ToDictionary(v => v.PackageId);
+
+            Dictionary<int, string> nameByPkg = await db.Packages
+                .Where(p => uninstallList.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, p => p.Name, ct);
+
+            foreach (ClientPackageStateEntity st in uninstallStates)
             {
-                if (string.IsNullOrWhiteSpace(v.UninstallCommand))
+                versionByPkg.TryGetValue(st.PackageId, out PackageVersionEntity? ver);
+                string name = ver?.Package.Name ?? nameByPkg.GetValueOrDefault(st.PackageId, $"#{st.PackageId}");
+
+                var task = new DeploymentTaskDto
+                {
+                    PackageId = st.PackageId,
+                    PackageName = name,
+                    Version = ver?.Version ?? st.InstalledVersion,
+                    Operation = DeploymentOperation.Uninstall,
+                    InstallerType = ver?.InstallerType ?? InstallerType.Exe,
+                    PayloadIsArchive = false,
+                    BlockingProcesses = ver?.Package.BlockingProcesses,
+                    Force = true,
+                };
+
+                if (!string.IsNullOrWhiteSpace(st.UninstallString))
+                {
+                    task.UninstallString = st.UninstallString;
+                }
+                else if (ver is not null && !string.IsNullOrWhiteSpace(ver.UninstallCommand))
+                {
+                    task.CommandFileName = ver.UninstallCommand!;
+                    task.Arguments = ver.UninstallArguments ?? string.Empty;
+                }
+                else
                 {
                     logger.LogWarning(
-                        "Uninstall requested for package {Package} but no uninstall command is defined; skipping.",
-                        v.Package.Name);
+                        "Uninstall requested for {Package} but no uninstall command is available " +
+                        "(neither discovered nor defined); skipping.", name);
                     continue;
                 }
-                response.Tasks.Add(new DeploymentTaskDto
-                {
-                    PackageId = v.PackageId,
-                    PackageName = v.Package.Name,
-                    Version = v.Version,
-                    Operation = DeploymentOperation.Uninstall,
-                    InstallerType = v.InstallerType,
-                    CommandFileName = v.UninstallCommand!,
-                    Arguments = v.UninstallArguments ?? string.Empty,
-                    PayloadIsArchive = false,
-                    BlockingProcesses = v.Package.BlockingProcesses,
-                    Force = true,
-                });
+
+                response.Tasks.Add(task);
             }
         }
 

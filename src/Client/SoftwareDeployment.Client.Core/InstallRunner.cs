@@ -76,12 +76,26 @@ public sealed class InstallRunner(DeploymentApiClient api)
                 commandPath = payloadPath;
             }
 
+            // Snapshot the registry's uninstall entries so we can discover the real
+            // uninstall command of whatever this installer registers.
+            HashSet<string> uninstallBefore = UninstallDiscovery.Snapshot();
+
             (int exitCode, string output) = await ExecuteAsync(task, commandPath, ct);
             result.ExitCode = exitCode;
             result.Message = Trim(output);
             result.Status = IsSuccess(task.SuccessExitCodes, exitCode)
                 ? InstallResultStatus.Success
                 : InstallResultStatus.Failed;
+
+            if (result.Status == InstallResultStatus.Success)
+            {
+                string? discovered = UninstallDiscovery.FindNew(uninstallBefore, task.PackageName);
+                if (discovered is not null)
+                {
+                    result.DiscoveredUninstall = discovered;
+                    AgentLog.Info($"{task.PackageName}: Deinstallationsbefehl erkannt: {discovered}");
+                }
+            }
 
             AgentLog.Write(result.Status == InstallResultStatus.Success ? "INFO" : "ERROR",
                 $"{task.PackageName} {task.Version}: Exitcode {exitCode} -> {result.Status}");
@@ -132,9 +146,10 @@ public sealed class InstallRunner(DeploymentApiClient api)
             StartedAtUtc = DateTimeOffset.UtcNow,
         };
 
-        if (string.IsNullOrWhiteSpace(task.CommandFileName))
+        bool useRaw = !string.IsNullOrWhiteSpace(task.UninstallString);
+        if (!useRaw && string.IsNullOrWhiteSpace(task.CommandFileName))
         {
-            Fail(result, "Keine Deinstallationsbefehl hinterlegt.");
+            Fail(result, "Kein Deinstallationsbefehl hinterlegt.");
             result.FinishedAtUtc = DateTimeOffset.UtcNow;
             return result;
         }
@@ -151,9 +166,19 @@ public sealed class InstallRunner(DeploymentApiClient api)
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 WorkingDirectory = AgentPaths.WorkDir,
-                FileName = task.CommandFileName,
-                Arguments = task.Arguments ?? string.Empty,
             };
+
+            if (useRaw)
+            {
+                // Per-client string discovered in the registry — a full command line.
+                psi.FileName = "cmd.exe";
+                psi.Arguments = $"/c {task.UninstallString}";
+            }
+            else
+            {
+                psi.FileName = task.CommandFileName;
+                psi.Arguments = task.Arguments ?? string.Empty;
+            }
 
             using var process = new Process { StartInfo = psi };
             var output = new StringBuilder();
