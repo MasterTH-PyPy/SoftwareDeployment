@@ -57,6 +57,33 @@ public sealed class PackageEntity
     /// </summary>
     public string? BlockingProcesses { get; set; }
 
+    // ---- dependencies ----
+    /// <summary>Comma-separated ids of packages that must be installed (current
+    /// version) on the client before this package is handed out. Missing
+    /// dependencies are delivered first, even if they are not assigned.</summary>
+    public string? DependsOnPackageIds { get; set; }
+
+    // ---- maintenance window (server local time) ----
+    /// <summary>Start of the maintenance window, "HH:mm". Empty = no window (any time).</summary>
+    public string? WindowStart { get; set; }
+
+    /// <summary>End of the maintenance window, "HH:mm". If earlier than the start,
+    /// the window spans midnight (e.g. 22:00–05:00).</summary>
+    public string? WindowEnd { get; set; }
+
+    /// <summary>Comma-separated ISO weekdays (1 = Monday … 7 = Sunday) on which the
+    /// window opens. Empty = every day.</summary>
+    public string? WindowDays { get; set; }
+
+    // ---- staged rollout ----
+    /// <summary>Client group that receives a new current version immediately.
+    /// Null = no staging (everyone at once).</summary>
+    public int? PilotGroupId { get; set; }
+
+    /// <summary>Hours after a version became current before it goes to all
+    /// other clients.</summary>
+    public int RolloutDelayHours { get; set; }
+
     public ICollection<PackageVersionEntity> Versions { get; set; } = new List<PackageVersionEntity>();
     public ICollection<AssignmentEntity> Assignments { get; set; } = new List<AssignmentEntity>();
 }
@@ -94,6 +121,10 @@ public sealed class PackageVersionEntity
 
     /// <summary>Exactly one version per package is the one currently rolled out.</summary>
     public bool IsCurrent { get; set; }
+
+    /// <summary>When this version was made current (start of the pilot phase).
+    /// Null = released to everyone (older data or pilot phase ended early).</summary>
+    public DateTime? CurrentSinceUtc { get; set; }
 
     public DateTime CreatedAtUtc { get; set; }
 }

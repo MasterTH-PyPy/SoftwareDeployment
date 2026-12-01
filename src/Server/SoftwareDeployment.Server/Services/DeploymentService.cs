@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.EntityFrameworkCore;
 using SoftwareDeployment.Server.Data;
 using SoftwareDeployment.Shared;
@@ -126,36 +127,99 @@ public sealed class DeploymentService(
             .GroupBy(p => p.PackageId)
             .ToDictionary(g => g.Key, g => g.Last().Version);
 
-        // Last run per package on THIS client (for interval mode).
-        Dictionary<int, DateTime> lastRun = await db.ClientPackageStates
-            .Where(s => s.ClientId == client.Id && candidateList.Contains(s.PackageId))
-            .ToDictionaryAsync(s => s.PackageId, s => s.UpdatedAtUtc, ct);
+        // All known states of THIS client (last run for interval mode, and
+        // whether dependencies are already satisfied).
+        Dictionary<int, ClientPackageStateEntity> states = await db.ClientPackageStates
+            .Where(s => s.ClientId == client.Id)
+            .ToDictionaryAsync(s => s.PackageId, ct);
+        Dictionary<int, DateTime> lastRun = states.ToDictionary(kv => kv.Key, kv => kv.Value.UpdatedAtUtc);
 
         DateTime nowUtc = DateTimeOffset.UtcNow.UtcDateTime;
+        DateTime localNow = DateTime.Now; // maintenance windows are in server local time
+
+        // Pilot groups (staged rollout) this client belongs to.
+        HashSet<int> pilotGroups = await PilotGroupsOfClientAsync(
+            current.Select(v => v.Package.PilotGroupId), clientIdKey, sidList, ct);
+
+        // Current versions by package id, extended on demand for dependencies.
+        Dictionary<int, PackageVersionEntity?> currentById = current.ToDictionary(v => v.PackageId, v => (PackageVersionEntity?)v);
+        async Task<PackageVersionEntity?> CurrentOfAsync(int packageId)
+        {
+            if (currentById.TryGetValue(packageId, out PackageVersionEntity? cached)) return cached;
+            PackageVersionEntity? v = await db.PackageVersions
+                .Include(x => x.Package)
+                .FirstOrDefaultAsync(x => x.PackageId == packageId && x.IsCurrent && x.Package.IsEnabled, ct);
+            currentById[packageId] = v;
+            return v;
+        }
+
+        bool IsSatisfied(PackageVersionEntity dep)
+        {
+            if (installed.TryGetValue(dep.PackageId, out string? have) && VersionMatches(have, dep.Version))
+                return true;
+            // Always/Interval packages don't necessarily report a version: a
+            // successful run is enough.
+            return dep.Package.ExecutionMode != ExecutionMode.OnChange
+                   && states.TryGetValue(dep.PackageId, out ClientPackageStateEntity? st)
+                   && st.Status is InstallResultStatus.Success or InstallResultStatus.Skipped;
+        }
+
+        var delivered = new HashSet<int>();
+        void AddInstallTask(PackageVersionEntity v, bool force)
+        {
+            if (!delivered.Add(v.PackageId)) return;
+            response.Tasks.Add(ToInstallTask(v, force));
+        }
+
+        // Returns true when every dependency of v is already installed on the
+        // client. Missing dependencies are delivered in this poll (if their own
+        // dependencies are met); v itself then follows on a later poll, once the
+        // client has reported the dependencies as installed. This keeps the order
+        // strict without relying on the agent's (parallel) task execution.
+        async Task<bool> DependenciesMetAsync(PackageVersionEntity v, ImmutableStack<int> path)
+        {
+            bool allMet = true;
+            foreach (int depId in RolloutRules.ParseIds(v.Package.DependsOnPackageIds))
+            {
+                if (depId == v.PackageId || path.Contains(depId))
+                {
+                    logger.LogWarning("Zyklische Abhängigkeit bei Paket {Package} ignoriert.", v.Package.Name);
+                    return false;
+                }
+
+                PackageVersionEntity? dep = await CurrentOfAsync(depId);
+                if (dep is null)
+                {
+                    logger.LogWarning(
+                        "Paket {Package} wartet auf Abhängigkeit #{Dep}, die keine aktive aktuelle Version hat.",
+                        v.Package.Name, depId);
+                    allMet = false;
+                    continue;
+                }
+
+                if (IsSatisfied(dep)) continue;
+
+                allMet = false;
+                if (uninstallPackageIds.Contains(depId)) continue; // being removed: don't reinstall
+                if (await DependenciesMetAsync(dep, path.Push(v.PackageId)))
+                    AddInstallTask(dep, force: false);
+            }
+            return allMet;
+        }
 
         foreach (PackageVersionEntity v in current)
         {
             bool force = forcedPackageIds.Contains(v.PackageId);
-            if (!force && !ShouldRun(v.Package, v.Version, installed, lastRun, nowUtc))
-                continue;
-
-            response.Tasks.Add(new DeploymentTaskDto
+            if (!force)
             {
-                PackageId = v.PackageId,
-                PackageName = v.Package.Name,
-                Version = v.Version,
-                Operation = DeploymentOperation.Install,
-                InstallerType = v.InstallerType,
-                CommandFileName = v.CommandFileName,
-                Arguments = v.Arguments,
-                PayloadFileName = v.PayloadFileName,
-                PayloadSha256 = v.PayloadSha256,
-                PayloadSize = v.PayloadSize,
-                SuccessExitCodes = v.SuccessExitCodes,
-                PayloadIsArchive = v.PayloadIsArchive,
-                BlockingProcesses = v.Package.BlockingProcesses,
-                Force = force,
-            });
+                if (!ShouldRun(v.Package, v.Version, installed, lastRun, nowUtc)) continue;
+                if (!RolloutRules.IsInWindow(v.Package, localNow)) continue;
+                bool isPilot = v.Package.PilotGroupId is int g && pilotGroups.Contains(g);
+                if (!RolloutRules.RolloutAllows(v.Package, v, isPilot, nowUtc)) continue;
+            }
+
+            if (await DependenciesMetAsync(v, ImmutableStack<int>.Empty))
+                AddInstallTask(v, force);
         }
 
         // Uninstall tasks (no payload download). Prefer the per-client uninstall string
@@ -219,6 +283,41 @@ public sealed class DeploymentService(
 
         await db.SaveChangesAsync(ct);
         return response;
+    }
+
+    private static DeploymentTaskDto ToInstallTask(PackageVersionEntity v, bool force) => new()
+    {
+        PackageId = v.PackageId,
+        PackageName = v.Package.Name,
+        Version = v.Version,
+        Operation = DeploymentOperation.Install,
+        InstallerType = v.InstallerType,
+        CommandFileName = v.CommandFileName,
+        Arguments = v.Arguments,
+        PayloadFileName = v.PayloadFileName,
+        PayloadSha256 = v.PayloadSha256,
+        PayloadSize = v.PayloadSize,
+        SuccessExitCodes = v.SuccessExitCodes,
+        PayloadIsArchive = v.PayloadIsArchive,
+        BlockingProcesses = v.Package.BlockingProcesses,
+        Force = force,
+    };
+
+    /// <summary>Which of the given pilot groups contain this client (direct
+    /// membership or via one of its effective AD SIDs).</summary>
+    private async Task<HashSet<int>> PilotGroupsOfClientAsync(
+        IEnumerable<int?> groupIds, string clientIdKey, List<string> sids, CancellationToken ct)
+    {
+        List<int> ids = groupIds.Where(g => g.HasValue).Select(g => g!.Value).Distinct().ToList();
+        if (ids.Count == 0) return [];
+        return (await db.ClientGroupMembers
+                .Where(m => ids.Contains(m.GroupId)
+                            && ((m.TargetType == AssignmentTargetType.Client && m.TargetSid == clientIdKey)
+                                || (m.TargetType != AssignmentTargetType.Client && sids.Contains(m.TargetSid))))
+                .Select(m => m.GroupId)
+                .Distinct()
+                .ToListAsync(ct))
+            .ToHashSet();
     }
 
     /// <summary>Decide whether a package is handed to the client this poll, by its

@@ -39,6 +39,13 @@ public static class SchemaUpgrader
         ("Settings", "AdAdminGroup", "TEXT"),
         ("Settings", "SuperAdminLogins", "TEXT"),
         ("Users", "SecurityStamp", "TEXT"),
+        ("Packages", "DependsOnPackageIds", "TEXT"),
+        ("Packages", "WindowStart", "TEXT"),
+        ("Packages", "WindowEnd", "TEXT"),
+        ("Packages", "WindowDays", "TEXT"),
+        ("Packages", "PilotGroupId", "INTEGER NULL"),
+        ("Packages", "RolloutDelayHours", "INTEGER NOT NULL DEFAULT 0"),
+        ("PackageVersions", "CurrentSinceUtc", "TEXT NULL"),
     };
 
     /// <summary>Tables introduced after the first release; created on existing DBs.
