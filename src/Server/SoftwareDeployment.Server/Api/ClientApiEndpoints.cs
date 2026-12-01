@@ -214,7 +214,12 @@ public static class ClientApiEndpoints
 
             // Only advance the recorded installed version on success (not deferred/failed).
             if (r.Status == InstallResultStatus.Success)
+            {
                 state.InstalledVersion = r.Version;
+                // Remember the per-client uninstall command the agent found in the registry.
+                if (!string.IsNullOrWhiteSpace(r.DiscoveredUninstall))
+                    state.UninstallString = r.DiscoveredUninstall;
+            }
 
             state.Status = r.Status;
             state.UpdatedAtUtc = now;

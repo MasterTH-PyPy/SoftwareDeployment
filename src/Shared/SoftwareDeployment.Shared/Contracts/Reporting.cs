@@ -19,6 +19,13 @@ public sealed class InstallResultDto
     /// <summary>Process exit code (null if the process never started).</summary>
     public int? ExitCode { get; set; }
 
+    /// <summary>
+    /// On a successful install, the uninstall command line the agent discovered in the
+    /// registry for this product (QuietUninstallString / UninstallString), or null if
+    /// none was found. The server stores it per client for later removal.
+    /// </summary>
+    public string? DiscoveredUninstall { get; set; }
+
     /// <summary>Free-text detail: last log lines, exception message, etc. (truncated server side).</summary>
     public string? Message { get; set; }
 

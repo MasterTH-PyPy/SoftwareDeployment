@@ -29,6 +29,7 @@ public static class SchemaUpgrader
         ("Settings", "AgentUpdateSize", "INTEGER NOT NULL DEFAULT 0"),
         ("ClientPackageStates", "ForceRequestedAtUtc", "TEXT"),
         ("ClientPackageStates", "UninstallRequestedAtUtc", "TEXT"),
+        ("ClientPackageStates", "UninstallString", "TEXT"),
         ("PackageVersions", "UninstallCommand", "TEXT"),
         ("PackageVersions", "UninstallArguments", "TEXT"),
         ("Users", "AuthSource", "INTEGER NOT NULL DEFAULT 0"),

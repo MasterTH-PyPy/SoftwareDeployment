@@ -134,6 +134,10 @@ public sealed class ClientPackageStateEntity
     /// <summary>Set when an admin requested removal; cleared when the client reports the
     /// uninstall (on success the whole state row is removed).</summary>
     public DateTime? UninstallRequestedAtUtc { get; set; }
+
+    /// <summary>Uninstall command line the agent discovered in the registry after
+    /// installing on THIS client (preferred over the version's manual command).</summary>
+    public string? UninstallString { get; set; }
 }
 
 /// <summary>Historical log line for one install attempt.</summary>
