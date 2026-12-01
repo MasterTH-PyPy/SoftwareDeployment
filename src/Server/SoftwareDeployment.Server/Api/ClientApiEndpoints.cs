@@ -157,7 +157,11 @@ public static class ClientApiEndpoints
             // Reconstruct the executed command from the reported version, if present.
             PackageVersionEntity? pv = await db.PackageVersions
                 .FirstOrDefaultAsync(v => v.PackageId == r.PackageId && v.Version == r.Version, ct);
-            string? command = pv is null ? null : BuildCommand(pv);
+            string? command = pv is null
+                ? null
+                : (r.Operation == DeploymentOperation.Uninstall
+                    ? $"{pv.UninstallCommand} {pv.UninstallArguments}".Trim()
+                    : BuildCommand(pv));
 
             db.InstallLogs.Add(new InstallLogEntity
             {
@@ -174,10 +178,30 @@ public static class ClientApiEndpoints
                 ReportedAtUtc = now,
             });
 
-            // Current state (upsert).
             ClientPackageStateEntity? state = await db.ClientPackageStates
                 .FirstOrDefaultAsync(s => s.ClientId == client.Id && s.PackageId == r.PackageId, ct);
 
+            if (r.Operation == DeploymentOperation.Uninstall)
+            {
+                // On a successful uninstall the package is gone: drop the state row.
+                // On failure keep the row but clear the request so it doesn't loop.
+                if (state is not null)
+                {
+                    if (r.Status == InstallResultStatus.Success)
+                    {
+                        db.ClientPackageStates.Remove(state);
+                    }
+                    else
+                    {
+                        state.Status = r.Status;
+                        state.UpdatedAtUtc = now;
+                        state.UninstallRequestedAtUtc = null;
+                    }
+                }
+                continue;
+            }
+
+            // ---- install (upsert current state) ----
             if (state is null)
             {
                 state = new ClientPackageStateEntity

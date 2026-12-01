@@ -140,6 +140,18 @@ else
                 }
             </div>
         </div>
+        <div class="field-row">
+            <div class="field">
+                <label>Deinstallation – Befehl (optional)</label>
+                <input type="text" @bind="_uninstallCommand" placeholder="z. B. msiexec" />
+                <span class="muted" style="font-size:.8rem;">Leer = keine Deinstallation möglich. Programm/Pfad, der zum Entfernen ausgeführt wird.</span>
+            </div>
+            <div class="field">
+                <label>Deinstallation – Argumente</label>
+                <input type="text" @bind="_uninstallArguments" placeholder="/x {ProductCode} /qn" />
+                <span class="muted" style="font-size:.8rem;">MSI: <span class="mono">/x {ProduktCode} /qn</span>. EXE: der stille Uninstall-Schalter.</span>
+            </div>
+        </div>
         <div class="field">
             <div class="checkbox">
                 <input type="checkbox" id="archive" @bind="_payloadIsArchive" />
@@ -342,6 +354,8 @@ else
     private string _commandFile = "";
     private string _arguments = "";
     private string _successExitCodes = "0,3010";
+    private string _uninstallCommand = "";
+    private string _uninstallArguments = "";
     private bool _payloadIsArchive;
     private bool _makeCurrent = true;
     private IBrowserFile? _selectedFile;
@@ -555,6 +569,8 @@ else
                 CommandFileName = _commandFile.Trim(),
                 Arguments = _arguments?.Trim() ?? "",
                 SuccessExitCodes = string.IsNullOrWhiteSpace(_successExitCodes) ? "0,3010" : _successExitCodes.Trim(),
+                UninstallCommand = string.IsNullOrWhiteSpace(_uninstallCommand) ? null : _uninstallCommand.Trim(),
+                UninstallArguments = string.IsNullOrWhiteSpace(_uninstallArguments) ? null : _uninstallArguments.Trim(),
                 PayloadIsArchive = _payloadIsArchive,
                 PayloadFileName = _selectedFile.Name,
                 PayloadStoredName = stored.StoredName,
@@ -569,6 +585,7 @@ else
             _uploadOk = true;
             _version = _commandFile = _arguments = "";
             _successExitCodes = "0,3010";
+            _uninstallCommand = _uninstallArguments = "";
             _selectedFile = null;
             _payloadIsArchive = false;
             await LoadAsync();

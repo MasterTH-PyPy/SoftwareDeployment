@@ -76,6 +76,13 @@ public sealed class PackageVersionEntity
     public string SuccessExitCodes { get; set; } = "0,3010";
     public bool PayloadIsArchive { get; set; }
 
+    /// <summary>Optional uninstall command run on the client (e.g. "msiexec" or a full
+    /// path). Empty = no uninstall defined, so removal is not offered.</summary>
+    public string? UninstallCommand { get; set; }
+
+    /// <summary>Arguments for the uninstall command (e.g. "/x {ProductCode} /qn").</summary>
+    public string? UninstallArguments { get; set; }
+
     /// <summary>Original uploaded file name (for display / download naming).</summary>
     public string PayloadFileName { get; set; } = string.Empty;
 
@@ -123,6 +130,10 @@ public sealed class ClientPackageStateEntity
 
     /// <summary>Set when an admin forced this package; cleared when the client reports back.</summary>
     public DateTime? ForceRequestedAtUtc { get; set; }
+
+    /// <summary>Set when an admin requested removal; cleared when the client reports the
+    /// uninstall (on success the whole state row is removed).</summary>
+    public DateTime? UninstallRequestedAtUtc { get; set; }
 }
 
 /// <summary>Historical log line for one install attempt.</summary>

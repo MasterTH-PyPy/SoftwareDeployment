@@ -54,12 +54,22 @@ public sealed class AgentUpdateDto
     public long Size { get; set; }
 }
 
+/// <summary>Whether a task installs or removes the package on the client.</summary>
+public enum DeploymentOperation
+{
+    Install = 0,
+    Uninstall = 1,
+}
+
 /// <summary>A single unit of work handed to the client.</summary>
 public sealed class DeploymentTaskDto
 {
     public int PackageId { get; set; }
     public string PackageName { get; set; } = string.Empty;
     public string Version { get; set; } = string.Empty;
+
+    /// <summary>Install (download + run installer) or Uninstall (run uninstall command).</summary>
+    public DeploymentOperation Operation { get; set; } = DeploymentOperation.Install;
 
     public InstallerType InstallerType { get; set; }
 

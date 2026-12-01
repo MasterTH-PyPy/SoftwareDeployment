@@ -17,6 +17,9 @@ public sealed class InstallRunner(DeploymentApiClient api)
 {
     public async Task<InstallResultDto> RunAsync(DeploymentTaskDto task, CancellationToken ct)
     {
+        if (task.Operation == DeploymentOperation.Uninstall)
+            return await RunUninstallAsync(task, ct);
+
         var result = new InstallResultDto
         {
             PackageId = task.PackageId,
@@ -110,6 +113,85 @@ public sealed class InstallRunner(DeploymentApiClient api)
             TryCleanup(workDir);
         }
 
+        return result;
+    }
+
+    /// <summary>
+    /// Uninstall: run the version's uninstall command directly (no download/extract).
+    /// CommandFileName is the executable (e.g. "msiexec") and Arguments the switches
+    /// (e.g. "/x {ProductCode} /qn"). Blocking apps are closed but not restarted.
+    /// </summary>
+    private async Task<InstallResultDto> RunUninstallAsync(DeploymentTaskDto task, CancellationToken ct)
+    {
+        var result = new InstallResultDto
+        {
+            PackageId = task.PackageId,
+            Version = task.Version,
+            Operation = DeploymentOperation.Uninstall,
+            Status = InstallResultStatus.Running,
+            StartedAtUtc = DateTimeOffset.UtcNow,
+        };
+
+        if (string.IsNullOrWhiteSpace(task.CommandFileName))
+        {
+            Fail(result, "Keine Deinstallationsbefehl hinterlegt.");
+            result.FinishedAtUtc = DateTimeOffset.UtcNow;
+            return result;
+        }
+
+        try
+        {
+            if (FindRunningBlocker(task.BlockingProcesses) is not null)
+                KillBlockers(task.BlockingProcesses); // close, but do not restart after removal
+
+            var psi = new ProcessStartInfo
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                WorkingDirectory = AgentPaths.WorkDir,
+                FileName = task.CommandFileName,
+                Arguments = task.Arguments ?? string.Empty,
+            };
+
+            using var process = new Process { StartInfo = psi };
+            var output = new StringBuilder();
+            void Capture(string? line)
+            {
+                if (line is null) return;
+                lock (output) { if (output.Length < 16_000) output.AppendLine(line); }
+            }
+            process.OutputDataReceived += (_, e) => Capture(e.Data);
+            process.ErrorDataReceived += (_, e) => Capture(e.Data);
+
+            process.Start();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            await process.WaitForExitAsync(ct);
+
+            result.ExitCode = process.ExitCode;
+            result.Message = Trim(output.ToString());
+            result.Status = IsSuccess(task.SuccessExitCodes, process.ExitCode)
+                ? InstallResultStatus.Success
+                : InstallResultStatus.Failed;
+
+            AgentLog.Write(result.Status == InstallResultStatus.Success ? "INFO" : "ERROR",
+                $"{task.PackageName} {task.Version}: Deinstallation Exitcode {process.ExitCode} -> {result.Status}");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Fail(result, ex.Message);
+            AgentLog.Error($"{task.PackageName} {task.Version}: Deinstallation fehlgeschlagen – {ex.Message}");
+        }
+        finally
+        {
+            result.FinishedAtUtc = DateTimeOffset.UtcNow;
+        }
         return result;
     }
 
