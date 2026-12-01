@@ -59,6 +59,33 @@ public static class UninstallDiscovery
         return null;
     }
 
+    /// <summary>
+    /// Fallback when no *new* entry appeared (e.g. the product was already installed and
+    /// just re-forced): find an existing Uninstall entry whose DisplayName matches the
+    /// package name and return its (best-effort silent) uninstall command line.
+    /// </summary>
+    public static string? FindByDisplayName(string? displayNameHint)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(displayNameHint)) return null;
+        try
+        {
+            IEnumerable<Entry> matches = ReadAll()
+                .Where(e => e.DisplayName is not null
+                            && e.DisplayName.Contains(displayNameHint!, StringComparison.OrdinalIgnoreCase))
+                // Prefer a quiet string, then the closest (shortest) DisplayName.
+                .OrderByDescending(e => !string.IsNullOrWhiteSpace(e.Quiet))
+                .ThenBy(e => e.DisplayName!.Length);
+
+            foreach (Entry e in matches)
+            {
+                string? resolved = Resolve(e);
+                if (resolved is not null) return resolved;
+            }
+        }
+        catch { /* best effort */ }
+        return null;
+    }
+
     private static string? Resolve(Entry e)
     {
         if (!string.IsNullOrWhiteSpace(e.Quiet)) return e.Quiet!.Trim();
