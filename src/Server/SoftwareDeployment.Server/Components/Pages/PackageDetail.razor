@@ -188,7 +188,7 @@ else
         {
             <table>
                 <thead>
-                    <tr><th>Version</th><th>Typ</th><th>Datei</th><th>Größe</th><th>SHA-256</th><th>Aktuell</th><th></th></tr>
+                    <tr><th>Version</th><th>Typ</th><th>Datei</th><th>Größe</th><th>SHA-256</th><th>Deinstallation</th><th>Aktuell</th><th></th></tr>
                 </thead>
                 <tbody>
                     @foreach (var v in _versions)
@@ -199,6 +199,7 @@ else
                             <td class="mono">@v.CommandFileName</td>
                             <td class="mono">@FormatSize(v.PayloadSize)</td>
                             <td class="mono" title="@v.PayloadSha256">@Short(v.PayloadSha256)</td>
+                            <td class="mono" title="@UninstallText(v)">@Short(UninstallText(v))</td>
                             <td>@StatusBadge.Current(v.IsCurrent)</td>
                             <td class="actions">
                                 @if (_canEdit)
@@ -207,10 +208,37 @@ else
                                     {
                                         <button class="btn btn-sm" @onclick="() => SetCurrent(v.Id)">Aktiv setzen</button>
                                     }
+                                    <button class="btn btn-sm" @onclick="() => BeginEditUninstall(v)">Deinstall.</button>
                                     <button class="btn btn-danger btn-sm" @onclick="() => DeleteVersion(v.Id)">Löschen</button>
                                 }
                             </td>
                         </tr>
+                        @if (_editVersionId == v.Id)
+                        {
+                            <tr>
+                                <td colspan="8">
+                                    <div class="field-row">
+                                        <div class="field">
+                                            <label>Deinstallation – Befehl</label>
+                                            <input type="text" @bind="_editUninstallCmd" placeholder="z. B. msiexec" />
+                                        </div>
+                                        <div class="field">
+                                            <label>Argumente</label>
+                                            <input type="text" @bind="_editUninstallArgs" placeholder="/x {ProductCode} /qn" />
+                                        </div>
+                                        <div class="field" style="align-self:end;">
+                                            <button class="btn btn-primary btn-sm" @onclick="() => SaveUninstall(v.Id)">Speichern</button>
+                                            <button class="btn btn-sm" @onclick="() => _editVersionId = null">Abbrechen</button>
+                                        </div>
+                                    </div>
+                                    <p class="muted" style="font-size:.8rem;margin:.25rem 0 0;">
+                                        Leer lassen = keine Vorgabe. Hinweis: Der Agent meldet pro Client
+                                        meist automatisch den echten Deinstallationsbefehl – diese Vorgabe
+                                        greift nur, wenn kein clientspezifischer String vorliegt.
+                                    </p>
+                                </td>
+                            </tr>
+                        }
                     }
                 </tbody>
             </table>
@@ -338,6 +366,10 @@ else
 
     private PackageEntity? _package;
     private List<PackageVersionEntity> _versions = new();
+
+    private int? _editVersionId;
+    private string _editUninstallCmd = "";
+    private string _editUninstallArgs = "";
     private List<AssignmentEntity> _assignments = new();
     private List<ClientEntity> _clients = new();
     private HashSet<Guid> _assignedClientIds = new();
@@ -606,6 +638,34 @@ else
         {
             _uploading = false;
         }
+    }
+
+    private static string UninstallText(PackageVersionEntity v)
+        => string.IsNullOrWhiteSpace(v.UninstallCommand)
+            ? "—"
+            : $"{v.UninstallCommand} {v.UninstallArguments}".Trim();
+
+    private void BeginEditUninstall(PackageVersionEntity v)
+    {
+        _editVersionId = v.Id;
+        _editUninstallCmd = v.UninstallCommand ?? "";
+        _editUninstallArgs = v.UninstallArguments ?? "";
+    }
+
+    private async Task SaveUninstall(int versionId)
+    {
+        if (!_canEdit) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var v = await db.PackageVersions.FirstOrDefaultAsync(x => x.Id == versionId && x.PackageId == Id);
+        if (v is not null)
+        {
+            v.UninstallCommand = string.IsNullOrWhiteSpace(_editUninstallCmd) ? null : _editUninstallCmd.Trim();
+            v.UninstallArguments = string.IsNullOrWhiteSpace(_editUninstallArgs) ? null : _editUninstallArgs.Trim();
+            await db.SaveChangesAsync();
+            await Audit.LogAsync("Deinstallationsbefehl geändert", _package?.Name, $"Version {v.Version}");
+        }
+        _editVersionId = null;
+        await LoadAsync();
     }
 
     private async Task SetCurrent(int versionId)
