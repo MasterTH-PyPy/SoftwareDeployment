@@ -89,7 +89,7 @@ public sealed class PollingWorker : BackgroundService
         }
         catch (Exception ex)
         {
-            AgentLog.Warn("„Jetzt ausführen"-Signal nicht verfügbar: " + ex.Message);
+            AgentLog.Warn("Run-now-Signal nicht verfuegbar: " + ex.Message);
             return;
         }
 
@@ -107,12 +107,12 @@ public sealed class PollingWorker : BackgroundService
 
                     if ((DateTime.UtcNow - _lastPollStartUtc) >= TimeSpan.FromSeconds(ManualMinIntervalSeconds))
                     {
-                        AgentLog.Info("„Jetzt ausführen" empfangen – Poll wird sofort ausgelöst.");
+                        AgentLog.Info("Run-now empfangen - Poll wird sofort ausgeloest.");
                         Wake();
                     }
                     else
                     {
-                        AgentLog.Info("„Jetzt ausführen" ignoriert (zu kurz nach dem letzten Poll).");
+                        AgentLog.Info("Run-now ignoriert (zu kurz nach dem letzten Poll).");
                     }
                 }
             }
