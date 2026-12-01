@@ -10,7 +10,15 @@
         <div class="brand-sub muted">@Branding.ProductName</div>
     </div>
 
-    @if (!_hasUsers)
+    @if (!_hasUsers && !_isLocal)
+    {
+        <div class="alert alert-info">
+            Es ist noch kein Administrator eingerichtet. Aus Sicherheitsgründen kann das erste
+            Kennwort nur <strong>direkt auf dem Server</strong> (Browser auf dem Server mit <code>localhost</code>) oder über die
+            <strong>Server-Konsole</strong> festgelegt werden.
+        </div>
+    }
+    else if (!_hasUsers)
     {
         <div class="alert alert-info">
             Erstanmeldung: Bitte ein Administrator-Kennwort festlegen (mindestens 10 Zeichen).
@@ -21,6 +29,7 @@
             <div class="alert alert-danger">Die Kennwörter stimmen nicht überein oder sind zu kurz.</div>
         }
         <form method="post" action="/account/set-initial-password">
+            <AntiforgeryToken />
             <div class="field">
                 <label for="password">Neues Kennwort</label>
                 <input type="password" id="password" name="password" autocomplete="new-password" required />
@@ -38,11 +47,16 @@
         {
             <div class="alert alert-danger">Benutzername oder Kennwort falsch.</div>
         }
+        else if (Error == "csrf")
+        {
+            <div class="alert alert-danger">Die Sitzung ist abgelaufen. Bitte erneut versuchen.</div>
+        }
         else if (Error == "locked")
         {
             <div class="alert alert-danger">Zu viele Fehlversuche. Bitte @(string.IsNullOrEmpty(Min) ? "einige" : Min) Minuten warten.</div>
         }
         <form method="post" action="/account/authenticate">
+            <AntiforgeryToken />
             <input type="hidden" name="returnUrl" value="@(ReturnUrl ?? "/")" />
             <div class="field">
                 <label for="username">Benutzername</label>
@@ -62,8 +76,14 @@
     [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
     [SupplyParameterFromQuery] public string? Min { get; set; }
 
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+
     private bool _hasUsers;
+    private bool _isLocal;
 
     protected override async Task OnInitializedAsync()
-        => _hasUsers = await Users.AnyUsersAsync();
+    {
+        _hasUsers = await Users.AnyUsersAsync();
+        _isLocal = HttpContext is not null && SoftwareDeployment.Server.Api.AccountEndpoints.IsLocalRequest(HttpContext);
+    }
 }
