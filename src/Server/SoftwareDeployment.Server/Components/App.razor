@@ -1,4 +1,9 @@
 @inject SoftwareDeployment.Server.Services.BrandingService Branding
+@code {
+    // Cache-busting: a new server build changes the query string, so browsers
+    // fetch the current CSS/JS instead of an old cached copy.
+    private static readonly string V = typeof(App).Assembly.ManifestModule.ModuleVersionId.ToString("N")[..10]; // new per build
+}
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -7,18 +12,18 @@
     <base href="/" />
     <title>@Branding.OrganizationName – @Branding.ProductName</title>
     <link rel="icon" type="image/svg+xml" href="/img/logo.svg" />
-    <link rel="stylesheet" href="/css/app.css" />
+    <link rel="stylesheet" href="/css/app.css?v=@V" />
     @if (!string.IsNullOrWhiteSpace(Branding.CustomCss))
     {
         <style>@((MarkupString)Branding.CustomCss)</style>
     }
-    <script src="/js/theme.js"></script>
+    <script src="/js/theme.js?v=@V"></script>
     <HeadOutlet />
 </head>
 <body>
     <Routes />
-    <script src="/js/preview.js"></script>
-    <script src="/js/chunked-upload.js"></script>
+    <script src="/js/preview.js?v=@V"></script>
+    <script src="/js/chunked-upload.js?v=@V"></script>
     <script src="_framework/blazor.web.js"></script>
 </body>
 </html>

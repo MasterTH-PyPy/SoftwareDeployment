@@ -39,7 +39,7 @@ else
         @foreach (var (key, label) in Tabs)
         {
             string k = key;
-            <button type="button" role="tab" class="tab @(_tab == k ? "active" : "")" aria-selected="@(_tab == k)"
+            <button type="button" role="tab" class="btn btn-sm tab @(_tab == k ? "active" : "")" aria-selected="@(_tab == k)"
                     @onclick="() => _tab = k">@label</button>
         }
     </div>

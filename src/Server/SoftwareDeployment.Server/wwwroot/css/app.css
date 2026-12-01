@@ -355,23 +355,10 @@ html[data-theme="light"] .brand-title { color: #fff; }
     padding: .3rem;
     margin: 0 0 1.15rem;
 }
-.tab {
-    display: inline-flex; align-items: center; gap: .4rem;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    color: var(--text-muted);
-    padding: .45rem .95rem;
-    font: inherit; font-weight: 600; font-size: .88rem;
-    cursor: pointer;
-    transition: background .12s, color .12s, border-color .12s;
-}
-.tab:hover { color: var(--text); background: var(--surface-muted); }
-.tab.active {
-    color: var(--primary);
-    background: var(--primary-dim);
-    border-color: rgba(45, 212, 191, .3);
-}
+/* tabs reuse .btn .btn-sm; only the inactive look is toned down */
+.tabs .tab { background: transparent; border-color: transparent; color: var(--text-muted); }
+.tabs .tab:hover { color: var(--text); background: var(--surface-muted); border-color: var(--border-strong); }
+.tabs .tab.active { color: var(--primary); background: var(--primary-dim); border-color: rgba(45, 212, 191, .3); }
 .tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 
 /* ---- dependency tree ---- */
