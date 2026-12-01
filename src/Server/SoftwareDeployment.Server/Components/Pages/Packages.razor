@@ -58,7 +58,7 @@
             <tbody>
                 @foreach (var r in _rows)
                 {
-                    <tr>
+                    <tr class="clickable-row" @onclick="() => Open(r.Id)">
                         <td><strong>@r.Name</strong><br /><span class="muted">@r.Description</span></td>
                         <td class="mono">@(r.CurrentVersion ?? "—")</td>
                         <td>@r.VersionCount</td>
@@ -83,11 +83,11 @@
                             {
                                 @if (r.ApprovalStatus == PackageApprovalStatus.Approved)
                                 {
-                                    <button class="btn btn-sm" @onclick="() => SetApproval(r.Id, PackageApprovalStatus.Pending)">Freigabe zurücknehmen</button>
+                                    <button class="btn btn-sm" @onclick="() => SetApproval(r.Id, PackageApprovalStatus.Pending)" @onclick:stopPropagation="true">Freigabe zurücknehmen</button>
                                 }
                                 else
                                 {
-                                    <button class="btn btn-success btn-sm" @onclick="() => SetApproval(r.Id, PackageApprovalStatus.Approved)">Freigeben</button>
+                                    <button class="btn btn-success btn-sm" @onclick="() => SetApproval(r.Id, PackageApprovalStatus.Approved)" @onclick:stopPropagation="true">Freigeben</button>
                                 }
                             }
                         </td>
@@ -124,6 +124,8 @@
             _userNames = (await UsersSvc.ListAsync()).ToDictionary(u => u.Id, u => u.Username);
         await LoadAsync();
     }
+
+    private void Open(int id) => Nav.NavigateTo($"/packages/{id}");
 
     private string OwnerName(int id) => _userNames.GetValueOrDefault(id, $"#{id}");
 
