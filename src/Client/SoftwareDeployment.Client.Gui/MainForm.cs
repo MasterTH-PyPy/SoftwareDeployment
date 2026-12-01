@@ -51,19 +51,19 @@ public partial class MainForm : Form
             // which is enough to Set() the event and avoids the AccessControl overload.
             using var ev = EventWaitHandle.OpenExisting(DeploymentConstants.RunNowEventName);
             ev.Set();
-            _liveStatus = $"Sofort-Ausfuehrung angestossen ({DateTime.Now:HH:mm:ss}) - der Dienst pollt jetzt.";
+            _liveStatus = $"Sofort-Ausführung angestoßen ({DateTime.Now:HH:mm:ss}) – der Dienst pollt jetzt.";
         }
         catch (UnauthorizedAccessException)
         {
-            _liveStatus = "Sofort-Ausfuehrung benoetigt Administratorrechte (GUI als Administrator starten).";
+            _liveStatus = "Sofort-Ausführung benötigt Administratorrechte (GUI als Administrator starten).";
         }
         catch (WaitHandleCannotBeOpenedException)
         {
-            _liveStatus = "Sofort-Ausfuehrung nicht moeglich - laeuft der Agent-Dienst?";
+            _liveStatus = "Sofort-Ausführung nicht möglich – läuft der Agent-Dienst?";
         }
         catch (Exception ex)
         {
-            _liveStatus = "Sofort-Ausfuehrung fehlgeschlagen: " + ex.Message;
+            _liveStatus = "Sofort-Ausführung fehlgeschlagen: " + ex.Message;
         }
 
         RefreshStatus();
