@@ -12,6 +12,7 @@ partial class MainForm
 
     private System.Windows.Forms.Panel panelStatusBar;
     private System.Windows.Forms.Button btnStatusRefresh;
+    private System.Windows.Forms.Button btnRunNow;
     private System.Windows.Forms.TextBox txtStatus;
 
     private System.Windows.Forms.ListView lvPackages;
@@ -46,6 +47,7 @@ partial class MainForm
         this.txtStatus = new System.Windows.Forms.TextBox();
         this.panelStatusBar = new System.Windows.Forms.Panel();
         this.btnStatusRefresh = new System.Windows.Forms.Button();
+        this.btnRunNow = new System.Windows.Forms.Button();
         this.tabPackages = new System.Windows.Forms.TabPage();
         this.lvPackages = new System.Windows.Forms.ListView();
         this.colPkgName = new System.Windows.Forms.ColumnHeader();
@@ -114,6 +116,7 @@ partial class MainForm
         // panelStatusBar
         //
         this.panelStatusBar.Controls.Add(this.btnStatusRefresh);
+        this.panelStatusBar.Controls.Add(this.btnRunNow);
         this.panelStatusBar.Dock = System.Windows.Forms.DockStyle.Top;
         this.panelStatusBar.Location = new System.Drawing.Point(10, 10);
         this.panelStatusBar.Name = "panelStatusBar";
@@ -129,6 +132,16 @@ partial class MainForm
         this.btnStatusRefresh.Text = "Aktualisieren";
         this.btnStatusRefresh.UseVisualStyleBackColor = true;
         this.btnStatusRefresh.Click += new System.EventHandler(this.BtnStatusRefresh_Click);
+        //
+        // btnRunNow
+        //
+        this.btnRunNow.Location = new System.Drawing.Point(170, 7);
+        this.btnRunNow.Name = "btnRunNow";
+        this.btnRunNow.Size = new System.Drawing.Size(180, 30);
+        this.btnRunNow.TabIndex = 1;
+        this.btnRunNow.Text = "Jetzt ausführen";
+        this.btnRunNow.UseVisualStyleBackColor = true;
+        this.btnRunNow.Click += new System.EventHandler(this.BtnRunNow_Click);
         //
         // tabPackages
         //

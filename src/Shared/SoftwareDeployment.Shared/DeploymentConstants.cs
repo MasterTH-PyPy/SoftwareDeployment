@@ -13,4 +13,12 @@ public static class DeploymentConstants
 
     public const int DefaultHttpsPort = 8443;
     public const int DefaultPollIntervalSeconds = 300;
+
+    /// <summary>
+    /// Named Windows event the GUI signals to make the agent service poll immediately
+    /// ("run now"), instead of waiting for the next interval. Created by the service
+    /// (SYSTEM) in the Global namespace; its default DACL grants only SYSTEM and
+    /// Administrators, so only an elevated caller can signal it.
+    /// </summary>
+    public const string RunNowEventName = @"Global\SoftwareDeploymentAgent.RunNow";
 }

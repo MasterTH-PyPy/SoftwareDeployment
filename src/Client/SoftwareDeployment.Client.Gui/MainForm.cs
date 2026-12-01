@@ -40,6 +40,39 @@ public partial class MainForm : Form
         await CheckServerAsync();
     }
 
+    /// <summary>Signal the agent service to poll (and install) immediately, instead of
+    /// waiting for the next interval. The underlying event is admin-only, so this needs
+    /// an elevated GUI.</summary>
+    private async void BtnRunNow_Click(object? sender, EventArgs e)
+    {
+        try
+        {
+            using var ev = EventWaitHandle.OpenExisting(
+                DeploymentConstants.RunNowEventName,
+                System.Security.AccessControl.EventWaitHandleRights.Modify
+                    | System.Security.AccessControl.EventWaitHandleRights.Synchronize);
+            ev.Set();
+            _liveStatus = $"Sofort-Ausführung angestoßen ({DateTime.Now:HH:mm:ss}) – der Dienst pollt jetzt.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _liveStatus = "Sofort-Ausführung benötigt Administratorrechte (GUI als Administrator starten).";
+        }
+        catch (WaitHandleCannotBeOpenedException)
+        {
+            _liveStatus = "Sofort-Ausführung nicht möglich – läuft der Agent-Dienst?";
+        }
+        catch (Exception ex)
+        {
+            _liveStatus = "Sofort-Ausführung fehlgeschlagen: " + ex.Message;
+        }
+
+        RefreshStatus();
+        // Give the service a moment to poll+install, then refresh the live view.
+        await Task.Delay(2500);
+        await CheckServerAsync();
+    }
+
     /// <summary>Ask the server directly for the current approval status, independent
     /// of the background service (so the GUI shows the truth even if the service has
     /// not polled yet).</summary>
