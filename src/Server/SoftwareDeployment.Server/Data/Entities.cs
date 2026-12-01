@@ -23,6 +23,14 @@ public sealed class ClientEntity
     /// <summary>SAM account name of the user seen on the most recent poll.</summary>
     public string? LastKnownUser { get; set; }
 
+    // ---- machine certificate (mTLS) ----
+    /// <summary>Thumbprint of the machine certificate bound to this client (first
+    /// valid use; updated on renewal). Once set, the client must present a valid
+    /// certificate for its machine name on every request.</summary>
+    public string? CertificateThumbprint { get; set; }
+    public string? CertificateSubject { get; set; }
+    public DateTime? CertificateNotAfterUtc { get; set; }
+
     public ICollection<ClientPackageStateEntity> PackageStates { get; set; } = new List<ClientPackageStateEntity>();
     public ICollection<InstallLogEntity> Logs { get; set; } = new List<InstallLogEntity>();
 }

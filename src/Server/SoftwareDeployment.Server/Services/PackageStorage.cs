@@ -53,6 +53,23 @@ public sealed class PackageStorage
         return new StoredPayload(storedName, Convert.ToHexString(hash).ToLowerInvariant(), size);
     }
 
+    /// <summary>Moves an already complete file (e.g. a finished chunked upload) into
+    /// storage under a new GUID name, hashing it first.</summary>
+    public async Task<StoredPayload> ImportAsync(string sourcePath, CancellationToken ct = default)
+    {
+        byte[] hash;
+        long size;
+        await using (var fs = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, useAsync: true))
+        {
+            hash = await SHA256.HashDataAsync(fs, ct);
+            size = fs.Length;
+        }
+
+        string storedName = Guid.NewGuid().ToString("N");
+        File.Move(sourcePath, Path.Combine(_root, storedName), overwrite: false);
+        return new StoredPayload(storedName, Convert.ToHexString(hash).ToLowerInvariant(), size);
+    }
+
     public string GetPath(string storedName) => Path.Combine(_root, storedName);
 
     public bool Exists(string storedName) => File.Exists(GetPath(storedName));

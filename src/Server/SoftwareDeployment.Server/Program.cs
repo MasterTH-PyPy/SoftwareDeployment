@@ -47,6 +47,11 @@ else
 }
 
 builder.Services.AddSingleton<PackageStorage>();
+builder.Services.AddSingleton<UploadSessionStore>();
+builder.Services.Configure<ClientCertificateOptions>(builder.Configuration.GetSection(ClientCertificateOptions.SectionName));
+builder.Services.AddSingleton<ClientCertificateValidator>();
+var certOptions = builder.Configuration.GetSection(ClientCertificateOptions.SectionName).Get<ClientCertificateOptions>()
+                  ?? new ClientCertificateOptions();
 builder.Services.AddSingleton<BrandingService>();
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<DeploymentService>();
@@ -85,7 +90,9 @@ builder.Services.AddAuthorization();
 // ---- Blazor + API ----------------------------------------------------------
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents()
-    .AddHubOptions(o => o.MaximumReceiveMessageSize = 16L * 1024 * 1024); // room for file chunks
+    // File uploads use the chunked HTTP endpoint (/admin-api/uploads), so the
+    // circuit only needs room for normal UI messages (e.g. large custom CSS).
+    .AddHubOptions(o => o.MaximumReceiveMessageSize = 1L * 1024 * 1024);
 
 // Flow the login cookie's identity (and role) into interactive Blazor circuits so
 // pages can scope what a user sees. Enables <AuthorizeView> and the cascading
@@ -96,6 +103,13 @@ builder.Services.AddScoped<AuthenticationStateProvider, ServerAuthStateProvider>
 builder.WebHost.ConfigureKestrel(k =>
 {
     k.Limits.MaxRequestBodySize = serverOptions.MaxUploadMegabytes * 1024 * 1024;
+
+    // mTLS: which endpoint asks for a client certificate is set per endpoint in
+    // appsettings ("ClientCertificateMode": "AllowCertificate", see docs). Kestrel
+    // accepts any certificate at the handshake; ClientCertificateValidator decides
+    // per request (chain, purpose, machine name, binding to the client).
+    if (certOptions.Mode != ClientCertificateMode.Off)
+        k.ConfigureHttpsDefaults(h => h.AllowAnyClientCertificate());
 });
 
 // Honour X-Forwarded-For/-Proto only from trusted proxies. By default that is
@@ -117,6 +131,18 @@ builder.Services.AddHsts(o =>
 var app = builder.Build();
 
 await DbInitializer.InitializeAsync(app);
+
+if (certOptions.Mode != ClientCertificateMode.Off)
+{
+    bool anyEndpointAsks = builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren()
+        .Any(e => !string.IsNullOrEmpty(e["ClientCertificateMode"])
+                  && !string.Equals(e["ClientCertificateMode"], "NoCertificate", StringComparison.OrdinalIgnoreCase));
+    if (!anyEndpointAsks)
+        app.Logger.LogWarning(
+            "ClientCertificates:Mode ist {Mode}, aber kein Kestrel-Endpunkt fordert Client-Zertifikate an " +
+            "(\"ClientCertificateMode\": \"AllowCertificate\"). Agents können so kein Zertifikat vorlegen.",
+            certOptions.Mode);
+}
 
 // ---- middleware pipeline ----------------------------------------------------
 app.UseForwardedHeaders();
@@ -190,6 +216,7 @@ app.UseAntiforgery();
 
 app.MapClientApi();          // /api/v1/* — header-authenticated clients
 app.MapAccountEndpoints();   // /account/login (POST), /account/logout
+app.MapUploadEndpoints();    // /admin-api/uploads — chunked, resumable payload uploads
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
