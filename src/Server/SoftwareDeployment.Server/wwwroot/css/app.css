@@ -115,6 +115,8 @@ h2::before {
 .linklike { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; font: inherit; }
 .linklike:hover { text-decoration: underline; }
 .row-selected { background: var(--surface-muted); }
+.clickable-row { cursor: pointer; }
+.clickable-row:hover { background: var(--surface-muted); }
 .topbar-user { display: inline-flex; align-items: center; gap: .4rem; color: var(--text-muted); font-size: .9rem; margin-right: 1rem; }
 .topbar-user .badge { margin-left: .1rem; }
 .logout { font-weight: 500; color: var(--text-muted); font-size: .9rem; }
