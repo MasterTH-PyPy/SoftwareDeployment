@@ -76,30 +76,42 @@ public static class UninstallDiscovery
     [SupportedOSPlatform("windows")]
     private static IEnumerable<Entry> ReadAll()
     {
+        // The agent runs as SYSTEM and installs machine-wide, so uninstall entries land
+        // in HKLM, or (for a "per-user" install under the SYSTEM profile) in the HKCU
+        // the SYSTEM process sees. Scan both, in the 64- and 32-bit views.
+        foreach (RegistryHive hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
         foreach (RegistryView view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
         {
-            using RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
-            using RegistryKey? unins = baseKey.OpenSubKey(UninstallPath);
+            RegistryKey? unins = null;
+            try
+            {
+                RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, view);
+                unins = baseKey.OpenSubKey(UninstallPath);
+            }
+            catch { unins = null; }
             if (unins is null) continue;
 
-            foreach (string sub in unins.GetSubKeyNames())
+            using (unins)
             {
-                Entry? entry = null;
-                try
+                foreach (string sub in unins.GetSubKeyNames())
                 {
-                    using RegistryKey? k = unins.OpenSubKey(sub);
-                    if (k is not null)
+                    Entry? entry = null;
+                    try
                     {
-                        entry = new Entry(
-                            view + "\\" + sub,
-                            k.GetValue("DisplayName") as string,
-                            k.GetValue("QuietUninstallString") as string,
-                            k.GetValue("UninstallString") as string);
+                        using RegistryKey? k = unins.OpenSubKey(sub);
+                        if (k is not null)
+                        {
+                            entry = new Entry(
+                                $"{hive}\\{view}\\{sub}",
+                                k.GetValue("DisplayName") as string,
+                                k.GetValue("QuietUninstallString") as string,
+                                k.GetValue("UninstallString") as string);
+                        }
                     }
-                }
-                catch { entry = null; }
+                    catch { entry = null; }
 
-                if (entry is not null) yield return entry;
+                    if (entry is not null) yield return entry;
+                }
             }
         }
     }
