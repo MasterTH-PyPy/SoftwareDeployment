@@ -9,6 +9,7 @@ public partial class MainForm : Form
 {
     private readonly System.Windows.Forms.Timer _timer;
     private string _liveStatus = "";
+    private List<DeploymentTaskDto> _pendingTasks = new();
 
     public MainForm()
     {
@@ -71,6 +72,7 @@ public partial class MainForm : Form
             };
 
             PollResponse resp = await api.PollAsync(req);
+            _pendingTasks = resp.Status == ClientApprovalStatus.Approved ? resp.Tasks : new();
             string extra = resp.Status == ClientApprovalStatus.Approved
                 ? (resp.Tasks.Count > 0
                     ? $" – {resp.Tasks.Count} Aufgabe(n) offen (der Dienst installiert sie)"
@@ -83,6 +85,7 @@ public partial class MainForm : Form
             _liveStatus = "Server-Status (live): nicht erreichbar – " + ex.Message;
         }
         RefreshStatus();
+        RefreshPackages();
     }
 
     private void RefreshStatus()
@@ -136,6 +139,27 @@ public partial class MainForm : Form
                     InstallResultStatus.Failed => Color.FromArgb(185, 28, 28),
                     _ => Color.Black,
                 };
+                lvPackages.Items.Add(item);
+            }
+
+            // Pakete, die laut letztem Server-Abgleich zugewiesen/offen sind, aber noch
+            // nicht (in dieser Version) installiert wurden – so sieht man "kommt gleich"
+            // statt einer leeren Liste.
+            foreach (DeploymentTaskDto t in _pendingTasks)
+            {
+                bool alreadyInstalled = st.Packages.Any(p =>
+                    p.PackageId == t.PackageId
+                    && p.Status == InstallResultStatus.Success
+                    && string.Equals(p.Version, t.Version, StringComparison.OrdinalIgnoreCase));
+                if (alreadyInstalled) continue;
+
+                bool uninstall = t.Operation == DeploymentOperation.Uninstall;
+                var item = new ListViewItem(t.PackageName);
+                item.SubItems.Add(t.Version);
+                item.SubItems.Add(uninstall ? "Ausstehend – Deinstallation" : "Ausstehend – wird installiert");
+                item.SubItems.Add("—");
+                item.SubItems.Add(t.Force ? "forciert" : "zugewiesen");
+                item.ForeColor = Color.FromArgb(180, 83, 9); // amber
                 lvPackages.Items.Add(item);
             }
         }

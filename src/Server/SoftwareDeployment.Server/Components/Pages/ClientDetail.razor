@@ -65,7 +65,7 @@ else
                             </td>
                             <td>@StatusBadge.Render(s.Status)</td>
                             <td class="mono">@Fmt.Local(s.UpdatedUtc, "dd.MM.yy HH:mm")</td>
-                            <td>
+                            <td class="actions">
                                 @if (s.ForceRequested)
                                 {
                                     <span class="badge badge-running">Force angefordert</span>
@@ -78,6 +78,26 @@ else
                                 {
                                     <button class="btn btn-sm btn-danger" @onclick="() => Force(s.PackageId)">Force</button>
                                 }
+
+                                @if (s.UninstallRequested)
+                                {
+                                    <span class="badge badge-running">Deinstallation angefordert</span>
+                                    @if (_canForce)
+                                    {
+                                        <button class="btn btn-sm" @onclick="() => CancelUninstall(s.PackageId)">Abbrechen</button>
+                                    }
+                                }
+                                else if (_canForce && !string.IsNullOrEmpty(s.Version))
+                                {
+                                    @if (s.HasUninstall)
+                                    {
+                                        <button class="btn btn-sm btn-danger" @onclick="() => RequestUninstall(s.PackageId)">Deinstallieren</button>
+                                    }
+                                    else
+                                    {
+                                        <span class="muted" title="Für die aktuelle Version ist kein Deinstallationsbefehl hinterlegt.">keine Deinstallation hinterlegt</span>
+                                    }
+                                }
                             </td>
                         </tr>
                     }
@@ -87,7 +107,46 @@ else
         <p class="muted" style="font-size:.85rem;margin-top:.5rem;">
             „Force" liefert das Paket beim nächsten Poll sofort aus (unabhängig von Version/Intervall);
             ist eine blockierende Anwendung offen, wird sie beendet, installiert und danach neu gestartet.
+            „Deinstallieren" führt beim nächsten Poll den hinterlegten Deinstallationsbefehl der aktuellen
+            Version aus.
         </p>
+    </div>
+
+    <div class="card">
+        <h2>Zuweisung &amp; Auflösung</h2>
+        <p class="muted" style="margin-top:0;">
+            Aufgelöste AD-SIDs für diesen Client: <strong>@_sidCount</strong> (Domäne: @_client.Domain)
+        </p>
+        @if (_sidCount == 0)
+        {
+            <div class="alert alert-warning">
+                Für diesen Client sind keine AD-SIDs hinterlegt (Arbeitsgruppe, oder seit dem letzten
+                Update/Neustart noch kein Poll). <strong>AD-Zuweisungen (Computer/Gruppe/Benutzer) greifen
+                hier nicht</strong> – es wird nur ausgeliefert, was als <strong>Direkt-Client</strong>
+                zugewiesen (oder forciert) ist.
+            </div>
+        }
+        <h3>Diesem Client zugewiesene Pakete (@_assigned.Count)</h3>
+        @if (_assigned.Count == 0)
+        {
+            <div class="table-empty">Keine (auflösbare) Zuweisung – darum kommt ohne „Force" nichts an.</div>
+        }
+        else
+        {
+            <table>
+                <thead><tr><th>Paket</th><th>Aktuelle Version</th><th>Aktiv</th></tr></thead>
+                <tbody>
+                    @foreach (var a in _assigned)
+                    {
+                        <tr>
+                            <td>@a.Name</td>
+                            <td class="mono">@a.CurrentVersion</td>
+                            <td>@(a.Enabled ? StatusBadge.RenderEnabled() : StatusBadge.RenderDisabled())</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
     </div>
 
     @if (_canForce)
@@ -170,8 +229,12 @@ else
     private bool _canForce;
     private bool _denied;
 
-    private sealed record StateRow(int PackageId, string Name, string Version, string CurrentVersion, InstallResultStatus Status, DateTime UpdatedUtc, bool ForceRequested);
+    private sealed record StateRow(int PackageId, string Name, string Version, string CurrentVersion, InstallResultStatus Status, DateTime UpdatedUtc, bool ForceRequested, bool UninstallRequested, bool HasUninstall);
     private sealed record PackageRow(int Id, string Name, string Version);
+    private sealed record AssignedRow(string Name, string CurrentVersion, bool Enabled);
+
+    private List<AssignedRow> _assigned = new();
+    private int _sidCount;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -216,9 +279,28 @@ else
             .Select(x => new StateRow(
                 x.p.Id, x.p.Name, x.s.InstalledVersion,
                 x.p.Versions.Where(v => v.IsCurrent).Select(v => v.Version).FirstOrDefault() ?? "",
-                x.s.Status, x.s.UpdatedAtUtc, x.s.ForceRequestedAtUtc != null))
+                x.s.Status, x.s.UpdatedAtUtc, x.s.ForceRequestedAtUtc != null,
+                x.s.UninstallRequestedAtUtc != null,
+                x.p.Versions.Any(v => v.IsCurrent && v.UninstallCommand != null && v.UninstallCommand != "")))
             .ToListAsync();
         _states = states.OrderBy(r => r.Name).ToList();
+
+        // (B) Which packages resolve to this client, and the SID-resolution context.
+        List<string> cachedSids = await db.ClientSids.Where(cs => cs.ClientId == Id).Select(cs => cs.Sid).ToListAsync();
+        _sidCount = cachedSids.Count;
+        string clientKey = Id.ToString();
+        List<int> assignedPkgIds = await db.Assignments
+            .Where(a => (a.TargetType == AssignmentTargetType.Client && a.TargetSid == clientKey)
+                        || (a.TargetType != AssignmentTargetType.Client && cachedSids.Contains(a.TargetSid)))
+            .Select(a => a.PackageId).Distinct().ToListAsync();
+        _assigned = await db.Packages
+            .Where(p => assignedPkgIds.Contains(p.Id))
+            .Select(p => new AssignedRow(
+                p.Name,
+                p.Versions.Where(v => v.IsCurrent).Select(v => v.Version).FirstOrDefault() ?? "—",
+                p.IsEnabled))
+            .OrderBy(r => r.Name)
+            .ToListAsync();
 
         IQueryable<PackageVersionEntity> forcableQuery = db.PackageVersions
             .Where(v => v.IsCurrent && v.Package.IsEnabled);
@@ -279,6 +361,37 @@ else
         if (_forcePackageId <= 0) { _forceMsg = "Bitte ein Paket wählen."; return; }
         await Force(_forcePackageId);
         _forcePackageId = 0;
+    }
+
+    private async Task RequestUninstall(int packageId)
+    {
+        if (!_canForce) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var state = await db.ClientPackageStates
+            .FirstOrDefaultAsync(s => s.ClientId == Id && s.PackageId == packageId);
+        if (state is null) return; // only installed packages can be uninstalled
+        state.UninstallRequestedAtUtc = DateTime.UtcNow;
+        state.ForceRequestedAtUtc = null; // uninstall supersedes a pending force
+        await db.SaveChangesAsync();
+        await Audit.LogAsync("Deinstallation angefordert", _client?.MachineName, PackageName(packageId));
+        _forceMsg = "Deinstallation angefordert – wird beim nächsten Poll ausgeführt.";
+        await LoadAsync();
+    }
+
+    private async Task CancelUninstall(int packageId)
+    {
+        if (!_canForce) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var state = await db.ClientPackageStates
+            .FirstOrDefaultAsync(s => s.ClientId == Id && s.PackageId == packageId);
+        if (state is not null)
+        {
+            state.UninstallRequestedAtUtc = null;
+            await db.SaveChangesAsync();
+        }
+        await Audit.LogAsync("Deinstallation abgebrochen", _client?.MachineName, PackageName(packageId));
+        _forceMsg = "Deinstallations-Anforderung gelöscht.";
+        await LoadAsync();
     }
 
     private static string Truncate(string? s)

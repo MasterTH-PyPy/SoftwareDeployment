@@ -11,6 +11,9 @@ public sealed class InstallResultDto
     public int PackageId { get; set; }
     public string Version { get; set; } = string.Empty;
 
+    /// <summary>Whether this result is for an install or an uninstall.</summary>
+    public DeploymentOperation Operation { get; set; } = DeploymentOperation.Install;
+
     public InstallResultStatus Status { get; set; }
 
     /// <summary>Process exit code (null if the process never started).</summary>

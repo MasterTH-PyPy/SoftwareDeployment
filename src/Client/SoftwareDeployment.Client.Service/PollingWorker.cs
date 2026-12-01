@@ -194,6 +194,26 @@ public sealed class PollingWorker : BackgroundService
 
     private static void UpsertPackageState(AgentState state, InstallResultDto r, string name)
     {
+        if (r.Operation == DeploymentOperation.Uninstall)
+        {
+            if (r.Status == InstallResultStatus.Success)
+            {
+                // Removed from the machine: drop it from the local list too.
+                state.Packages.RemoveAll(p => p.PackageId == r.PackageId);
+            }
+            else
+            {
+                AgentPackageState? f = state.Packages.FirstOrDefault(p => p.PackageId == r.PackageId);
+                if (f is not null)
+                {
+                    f.Status = r.Status;
+                    f.Message = r.Message;
+                    f.UpdatedUtc = DateTime.UtcNow;
+                }
+            }
+            return;
+        }
+
         AgentPackageState? ps = state.Packages.FirstOrDefault(p => p.PackageId == r.PackageId);
         if (ps is null)
         {

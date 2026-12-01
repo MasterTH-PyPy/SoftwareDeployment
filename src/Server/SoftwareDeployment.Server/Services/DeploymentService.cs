@@ -96,10 +96,18 @@ public sealed class DeploymentService(
             .Select(s => s.PackageId)
             .ToListAsync(ct)).ToHashSet();
 
+        // Uninstall requests (admin pressed "Deinstallieren"); these take precedence
+        // over (re)installing the same package.
+        HashSet<int> uninstallPackageIds = (await db.ClientPackageStates
+            .Where(s => s.ClientId == client.Id && s.UninstallRequestedAtUtc != null)
+            .Select(s => s.PackageId)
+            .ToListAsync(ct)).ToHashSet();
+
         var candidateIds = assignedPackageIds.ToHashSet();
         candidateIds.UnionWith(forcedPackageIds);
+        candidateIds.ExceptWith(uninstallPackageIds);
 
-        if (candidateIds.Count == 0)
+        if (candidateIds.Count == 0 && uninstallPackageIds.Count == 0)
         {
             await db.SaveChangesAsync(ct);
             return response;
@@ -136,6 +144,7 @@ public sealed class DeploymentService(
                 PackageId = v.PackageId,
                 PackageName = v.Package.Name,
                 Version = v.Version,
+                Operation = DeploymentOperation.Install,
                 InstallerType = v.InstallerType,
                 CommandFileName = v.CommandFileName,
                 Arguments = v.Arguments,
@@ -147,6 +156,40 @@ public sealed class DeploymentService(
                 BlockingProcesses = v.Package.BlockingProcesses,
                 Force = force,
             });
+        }
+
+        // Uninstall tasks: run the version's uninstall command (no payload download).
+        if (uninstallPackageIds.Count > 0)
+        {
+            List<int> uninstallList = uninstallPackageIds.ToList();
+            List<PackageVersionEntity> uninstallVersions = await db.PackageVersions
+                .Include(v => v.Package)
+                .Where(v => v.IsCurrent && uninstallList.Contains(v.PackageId))
+                .ToListAsync(ct);
+
+            foreach (PackageVersionEntity v in uninstallVersions)
+            {
+                if (string.IsNullOrWhiteSpace(v.UninstallCommand))
+                {
+                    logger.LogWarning(
+                        "Uninstall requested for package {Package} but no uninstall command is defined; skipping.",
+                        v.Package.Name);
+                    continue;
+                }
+                response.Tasks.Add(new DeploymentTaskDto
+                {
+                    PackageId = v.PackageId,
+                    PackageName = v.Package.Name,
+                    Version = v.Version,
+                    Operation = DeploymentOperation.Uninstall,
+                    InstallerType = v.InstallerType,
+                    CommandFileName = v.UninstallCommand!,
+                    Arguments = v.UninstallArguments ?? string.Empty,
+                    PayloadIsArchive = false,
+                    BlockingProcesses = v.Package.BlockingProcesses,
+                    Force = true,
+                });
+            }
         }
 
         await db.SaveChangesAsync(ct);
