@@ -296,11 +296,11 @@ else
             .Select(a => a.PackageId).Distinct().ToListAsync();
         _assigned = await db.Packages
             .Where(p => assignedPkgIds.Contains(p.Id))
+            .OrderBy(p => p.Name)
             .Select(p => new AssignedRow(
                 p.Name,
                 p.Versions.Where(v => v.IsCurrent).Select(v => v.Version).FirstOrDefault() ?? "—",
                 p.IsEnabled))
-            .OrderBy(r => r.Name)
             .ToListAsync();
 
         IQueryable<PackageVersionEntity> forcableQuery = db.PackageVersions
