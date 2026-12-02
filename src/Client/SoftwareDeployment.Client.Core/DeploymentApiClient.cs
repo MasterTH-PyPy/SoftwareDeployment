@@ -81,6 +81,20 @@ public sealed class DeploymentApiClient : IDisposable
         await src.CopyToAsync(dst, ct);
     }
 
+    /// <summary>Downloads a single step's own payload (OwnPayload/InlineScript source).</summary>
+    public async Task DownloadStepAsync(int stepId, string destPath, CancellationToken ct = default)
+    {
+        string url = ApiRoutes.StepPayload(stepId);
+        using HttpResponseMessage resp = await _http.GetAsync(
+            url, HttpCompletionOption.ResponseHeadersRead, ct);
+        resp.EnsureSuccessStatusCode();
+
+        await using Stream src = await resp.Content.ReadAsStreamAsync(ct);
+        await using var dst = new FileStream(
+            destPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true);
+        await src.CopyToAsync(dst, ct);
+    }
+
     public async Task DownloadAgentUpdateAsync(string destPath, CancellationToken ct = default)
     {
         using HttpResponseMessage resp = await _http.GetAsync(

@@ -21,6 +21,7 @@ public static class ClientApiEndpoints
         group.MapPost("/clients/poll", PollAsync);
         group.MapPost("/clients/report", ReportAsync);
         group.MapGet("/packages/{packageId:int}/versions/{version}/payload", DownloadAsync);
+        group.MapGet("/steps/{stepId:int}/payload", DownloadStepAsync);
         group.MapGet("/agent/update", AgentUpdateAsync);
     }
 
@@ -389,6 +390,47 @@ public static class ClientApiEndpoints
         string fileName = string.IsNullOrWhiteSpace(pv.PayloadFileName)
             ? $"package-{packageId}-{version}.bin"
             : pv.PayloadFileName;
+
+        return Results.File(stream, "application/octet-stream", fileName, enableRangeProcessing: true);
+    }
+
+    /// <summary>Download of a single step's own payload (OwnPayload/InlineScript
+    /// source only — ArchiveFile steps run inside the package version's shared
+    /// payload and have no download of their own).</summary>
+    private static async Task<IResult> DownloadStepAsync(
+        int stepId,
+        HttpContext http,
+        DeploymentDbContext db,
+        IDirectoryService directory,
+        PackageStorage storage,
+        CancellationToken ct)
+    {
+        (ClientEntity? client, IResult? failure) = await AuthenticateAsync(http, db, ct);
+        if (failure is not null) return failure;
+
+        if (client!.Status != ClientApprovalStatus.Approved)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        PackageStepEntity? step = await db.PackageSteps
+            .Include(s => s.PackageVersion)
+            .FirstOrDefaultAsync(s => s.Id == stepId, ct);
+
+        if (step is null || string.IsNullOrEmpty(step.PayloadStoredName) || !storage.Exists(step.PayloadStoredName))
+            return Results.NotFound();
+
+        int packageId = step.PackageVersion.PackageId;
+
+        IReadOnlyCollection<string> sids =
+            directory.GetEffectiveSids(client.MachineName, client.LastKnownUser);
+
+        HashSet<int> allowed = await AllowedPackageIdsAsync(db, client, sids.ToList(), ct);
+        if (!allowed.Contains(packageId))
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        Stream stream = storage.OpenRead(step.PayloadStoredName);
+        string fileName = string.IsNullOrWhiteSpace(step.PayloadFileName)
+            ? $"step-{stepId}.bin"
+            : step.PayloadFileName;
 
         return Results.File(stream, "application/octet-stream", fileName, enableRangeProcessing: true);
     }

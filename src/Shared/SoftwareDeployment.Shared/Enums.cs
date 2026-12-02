@@ -19,6 +19,26 @@ public enum InstallerType
     PowerShell = 3,
 }
 
+/// <summary>
+/// Where a package step's own installation file comes from. See
+/// docs/architecture.md, "Gestaffelte Installation".
+/// </summary>
+public enum StepSourceType
+{
+    /// <summary>File inside the package version's shared (usually ZIP) payload —
+    /// the original, and still default, behaviour.</summary>
+    ArchiveFile = 0,
+
+    /// <summary>The step has its own uploaded file (EXE/MSI/BAT/PS1 or ZIP),
+    /// independent of the package version's main payload.</summary>
+    OwnPayload = 1,
+
+    /// <summary>The step's Batch/PowerShell source was typed directly in the
+    /// web interface; the server stores it as a generated script file and
+    /// serves it exactly like an uploaded OwnPayload.</summary>
+    InlineScript = 2,
+}
+
 /// <summary>Approval state of a registered client. New clients start as Pending.</summary>
 public enum ClientApprovalStatus
 {

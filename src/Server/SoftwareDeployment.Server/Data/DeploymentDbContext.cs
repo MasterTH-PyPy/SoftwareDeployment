@@ -146,6 +146,9 @@ public sealed class DeploymentDbContext(DbContextOptions<DeploymentDbContext> op
             e.Property(x => x.CommandFileName).HasMaxLength(512);
             e.Property(x => x.SuccessExitCodes).HasMaxLength(128);
             e.Property(x => x.CompletionCheckSuccessExitCodes).HasMaxLength(128);
+            e.Property(x => x.PayloadFileName).HasMaxLength(256);
+            e.Property(x => x.PayloadStoredName).HasMaxLength(64);
+            e.Property(x => x.PayloadSha256).HasMaxLength(64);
         });
     }
 }

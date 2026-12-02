@@ -23,6 +23,12 @@ public static class ApiRoutes
     public static string Download(int packageId, string version)
         => $"{ApiBase}/packages/{packageId}/versions/{Uri.EscapeDataString(version)}/payload";
 
+    /// <summary>GET — download a step's own payload (OwnPayload/InlineScript steps
+    /// only). Placeholder: {stepId}.</summary>
+    public const string StepPayloadTemplate = ApiBase + "/steps/{stepId}/payload";
+
+    public static string StepPayload(int stepId) => $"{ApiBase}/steps/{stepId}/payload";
+
     /// <summary>GET — download the current agent self-update payload (a .zip of the agent files).</summary>
     public const string AgentUpdate = ApiBase + "/agent/update";
 

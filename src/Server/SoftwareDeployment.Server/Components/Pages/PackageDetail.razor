@@ -247,7 +247,10 @@ else
             <div class="field">
                 <label>Version</label>
                 <input type="text" @bind="_version" placeholder="z. B. 23.01 (leer = aus Datei lesen)" />
-                <button class="btn btn-primary btn-sm" type="button" @onclick="ReadVersionFromFile" style="margin-top:.4rem;">Version aus Datei lesen</button>
+                @if (!_inlineScriptMode)
+                {
+                    <button class="btn btn-primary btn-sm" type="button" @onclick="ReadVersionFromFile" style="margin-top:.4rem;">Version aus Datei lesen</button>
+                }
             </div>
             <div class="field">
                 <label>Installer-Typ</label>
@@ -259,6 +262,27 @@ else
                 </select>
             </div>
         </div>
+
+        @if (_installerType is "Bat" or "PowerShell")
+        {
+            <div class="field">
+                <div class="checkbox">
+                    <input type="checkbox" id="inlineMode" checked="@_inlineScriptMode" @onchange="e => OnInlineModeChanged((bool)(e.Value ?? false))" />
+                    <label for="inlineMode" style="margin:0;">Skript direkt hier schreiben (statt Datei hochladen)</label>
+                </div>
+            </div>
+        }
+
+        @if (_inlineScriptMode)
+        {
+            <div class="field">
+                <label>@(_installerType == "PowerShell" ? "PowerShell-Skript" : "Batch-Skript")</label>
+                <textarea rows="12" class="mono" style="width:100%;" @bind="_inlineScriptContent"
+                          placeholder="@(_installerType == "PowerShell" ? "# PowerShell-Befehle…" : "@echo off\r\nrem Batch-Befehle…")"></textarea>
+            </div>
+        }
+        else
+        {
         <div class="field-row">
             <div class="field">
                 <label>Auszuführende Datei</label>
@@ -270,16 +294,27 @@ else
                 <span class="muted" style="font-size:.8rem;">Silent je nach Installer: MSI <span class="mono">/qn /norestart</span>, NSIS <span class="mono">/S</span>, Inno <span class="mono">/VERYSILENT /SUPPRESSMSGBOXES /NORESTART</span></span>
             </div>
         </div>
+        }
         <div class="field-row">
             <div class="field">
                 <label>Erfolgs-Exitcodes</label>
                 <input type="text" @bind="_successExitCodes" placeholder="0,3010" />
             </div>
-            <div class="field">
-                <label>Installationsdatei (EXE/MSI/BAT/PS1 oder ZIP)</label>
-                <ChunkedFileInput @ref="_fileInput" OnChosen="OnFileSelected" />
-                <span class="muted" style="font-size:.8rem;">Große Dateien werden in Teilen übertragen; ein abgebrochener Upload wird fortgesetzt, wenn du dieselbe Datei erneut auswählst.</span>
-            </div>
+            @if (!_inlineScriptMode)
+            {
+                <div class="field">
+                    <label>Installationsdatei (EXE/MSI/BAT/PS1 oder ZIP)</label>
+                    <ChunkedFileInput @ref="_fileInput" OnChosen="OnFileSelected" />
+                    <span class="muted" style="font-size:.8rem;">Große Dateien werden in Teilen übertragen; ein abgebrochener Upload wird fortgesetzt, wenn du dieselbe Datei erneut auswählst.</span>
+                </div>
+            }
+            else
+            {
+                <div class="field">
+                    <label>Argumente</label>
+                    <input type="text" @bind="_arguments" placeholder="Skript-Parameter (optional)" />
+                </div>
+            }
         </div>
         <div class="field-row">
             <div class="field">
@@ -293,6 +328,8 @@ else
                 <span class="muted" style="font-size:.8rem;">MSI: <span class="mono">/x {ProduktCode} /qn</span>. EXE: der stille Uninstall-Schalter.</span>
             </div>
         </div>
+        @if (!_inlineScriptMode)
+        {
         <div class="field">
             <div class="checkbox">
                 <input type="checkbox" id="archive" @bind="_payloadIsArchive" />
@@ -303,6 +340,16 @@ else
                 <label for="makeCurrent" style="margin:0;">Als aktuelle Version setzen (wird verteilt)</label>
             </div>
         </div>
+        }
+        else
+        {
+        <div class="field">
+            <div class="checkbox">
+                <input type="checkbox" id="makeCurrentInline" @bind="_makeCurrent" />
+                <label for="makeCurrentInline" style="margin:0;">Als aktuelle Version setzen (wird verteilt)</label>
+            </div>
+        </div>
+        }
 
         @if (_uploadError is not null)
         {
@@ -381,13 +428,21 @@ else
                                     <div class="field-row">
                                         <div class="field">
                                             <label>Auszuführende Datei</label>
-                                            <input type="text" @bind="_editCommandFile" placeholder="setup.exe / paket.msi" />
+                                            <input type="text" @bind="_editCommandFile" placeholder="setup.exe / paket.msi" disabled="@_editIsInlineScript" />
                                         </div>
                                         <div class="field">
                                             <label>Argumente</label>
                                             <input type="text" @bind="_editArguments" placeholder="/qn /norestart" />
                                         </div>
                                     </div>
+                                    @if (_editIsInlineScript)
+                                    {
+                                        <div class="field">
+                                            <label>@(_editInstallerType == "PowerShell" ? "PowerShell-Skript" : "Batch-Skript")</label>
+                                            <textarea rows="12" class="mono" style="width:100%;" @bind="_editInlineScript"></textarea>
+                                            <span class="muted" style="font-size:.8rem;">Wurde direkt im Web-Interface geschrieben – „Speichern" überschreibt den gespeicherten Skriptinhalt.</span>
+                                        </div>
+                                    }
                                     <div class="field-row">
                                         <div class="field">
                                             <label>Erfolgs-Exitcodes</label>
@@ -415,7 +470,9 @@ else
                                         <button class="btn btn-sm" @onclick="CancelEditVersion">Abbrechen</button>
                                     </div>
                                     <p class="muted" style="font-size:.8rem;margin:.5rem 0 0;">
-                                        Die hochgeladene Installationsdatei selbst bleibt unverändert – nur die Metadaten werden aktualisiert.
+                                        @(_editIsInlineScript
+                                            ? "Das Skript wird beim Speichern überschrieben; alles andere ist Metadaten."
+                                            : "Die hochgeladene Installationsdatei selbst bleibt unverändert – nur die Metadaten werden aktualisiert.")
                                     </p>
                                 </td>
                             </tr>
@@ -428,11 +485,13 @@ else
                                     <p class="muted" style="font-size:.85rem;">
                                         Ohne Steps läuft diese Version wie bisher als eine einzelne Aktion (oben:
                                         Installer-Typ/Datei/Argumente). Legst du Steps an, führt der Agent stattdessen
-                                        diese Kette in Reihenfolge aus, jeweils innerhalb der (bei einem ZIP-Archiv:
-                                        entpackten) Installationsdatei dieser Version. Schlägt der Exitcode eines Steps
-                                        fehl, bricht das ganze Paket sofort ab. Ist ein Abschluss-Check hinterlegt, wartet
-                                        der Agent damit auf den wirklichen Abschluss (nicht nur den Prozess-Exitcode) –
-                                        läuft die Zeit ab, macht er trotzdem mit dem nächsten Step weiter (Timeout = „wohl ok“).
+                                        diese Kette in Reihenfolge aus – je Step entweder innerhalb der (bei einem ZIP-Archiv:
+                                        entpackten) Installationsdatei dieser Version, oder mit einer eigenen, separat
+                                        hochgeladenen bzw. direkt geschriebenen Datei (Quelle je Step wählbar). Schlägt der
+                                        Exitcode eines Steps fehl, bricht das ganze Paket sofort ab. Ist ein Abschluss-Check
+                                        hinterlegt, wartet der Agent damit auf den wirklichen Abschluss (nicht nur den
+                                        Prozess-Exitcode) – läuft die Zeit ab, macht er trotzdem mit dem nächsten Step weiter
+                                        (Timeout = „wohl ok“).
                                     </p>
 
                                     @if (v.Steps.Count == 0)
@@ -443,7 +502,7 @@ else
                                     {
                                         <table>
                                             <thead>
-                                                <tr><th>#</th><th>Name</th><th>Typ</th><th>Datei</th><th>Argumente</th><th>Exitcodes</th><th>Abschluss-Check</th><th></th></tr>
+                                                <tr><th>#</th><th>Name</th><th>Typ</th><th>Quelle</th><th>Datei</th><th>Argumente</th><th>Exitcodes</th><th>Abschluss-Check</th><th></th></tr>
                                             </thead>
                                             <tbody>
                                                 @{ var ordered = v.Steps.OrderBy(s => s.StepOrder).ToList(); }
@@ -456,7 +515,8 @@ else
                                                         <td class="mono">@s.StepOrder</td>
                                                         <td><strong>@s.Name</strong></td>
                                                         <td>@s.InstallerType</td>
-                                                        <td class="mono">@s.CommandFileName</td>
+                                                        <td>@SourceLabel(s)</td>
+                                                        <td class="mono">@(s.SourceType == StepSourceType.ArchiveFile ? s.CommandFileName : (s.PayloadIsArchive ? $"{s.PayloadFileName} → {s.CommandFileName}" : s.PayloadFileName))</td>
                                                         <td class="mono">@Short(s.Arguments)</td>
                                                         <td class="mono">@s.SuccessExitCodes</td>
                                                         <td class="mono" title="@CheckText(s)">@Short(CheckText(s))</td>
@@ -499,21 +559,85 @@ else
                                                             <option value="PowerShell">PowerShell</option>
                                                         </select>
                                                     </div>
-                                                </div>
-                                                <div class="field-row">
                                                     <div class="field">
-                                                        <label>Auszuführende Datei</label>
-                                                        <input type="text" @bind="_stepCommandFile" placeholder="z. B. TeamViewer_Host.msi (im Archiv dieser Version)" />
-                                                    </div>
-                                                    <div class="field">
-                                                        <label>Argumente</label>
-                                                        <input type="text" @bind="_stepArguments" placeholder="/qn" />
-                                                    </div>
-                                                    <div class="field">
-                                                        <label>Erfolgs-Exitcodes</label>
-                                                        <input type="text" @bind="_stepSuccessExitCodes" placeholder="0,3010" />
+                                                        <label>Quelle</label>
+                                                        <select @bind="_stepSourceType">
+                                                            <option value="ArchiveFile">Datei im Archiv dieser Version</option>
+                                                            <option value="OwnPayload">Eigene Datei hochladen (EXE/MSI/BAT/PS1/ZIP)</option>
+                                                            <option value="InlineScript">Skript direkt hier schreiben</option>
+                                                        </select>
                                                     </div>
                                                 </div>
+
+                                                @if (_stepSourceType == "ArchiveFile")
+                                                {
+                                                    <div class="field-row">
+                                                        <div class="field">
+                                                            <label>Auszuführende Datei</label>
+                                                            <input type="text" @bind="_stepCommandFile" placeholder="z. B. TeamViewer_Host.msi (im Archiv dieser Version)" />
+                                                        </div>
+                                                        <div class="field">
+                                                            <label>Argumente</label>
+                                                            <input type="text" @bind="_stepArguments" placeholder="/qn" />
+                                                        </div>
+                                                        <div class="field">
+                                                            <label>Erfolgs-Exitcodes</label>
+                                                            <input type="text" @bind="_stepSuccessExitCodes" placeholder="0,3010" />
+                                                        </div>
+                                                    </div>
+                                                }
+                                                else if (_stepSourceType == "OwnPayload")
+                                                {
+                                                    <div class="field-row">
+                                                        <div class="field">
+                                                            <label>Eigene Datei für diesen Step</label>
+                                                            <ChunkedFileInput @ref="_stepFileInput" OnChosen="OnStepFileSelected" />
+                                                            @if (_stepHasExistingPayload)
+                                                            {
+                                                                <span class="muted" style="font-size:.8rem;">Bisher: @_stepExistingPayloadName – leer lassen, um sie zu behalten.</span>
+                                                            }
+                                                        </div>
+                                                        <div class="field">
+                                                            <label>Argumente</label>
+                                                            <input type="text" @bind="_stepArguments" placeholder="/qn" />
+                                                        </div>
+                                                        <div class="field">
+                                                            <label>Erfolgs-Exitcodes</label>
+                                                            <input type="text" @bind="_stepSuccessExitCodes" placeholder="0,3010" />
+                                                        </div>
+                                                    </div>
+                                                    <div class="field">
+                                                        <div class="checkbox">
+                                                            <input type="checkbox" id="stepArchive" @bind="_stepPayloadIsArchive" />
+                                                            <label for="stepArchive" style="margin:0;">Hochgeladene Datei ist ein ZIP-Archiv (vor Ausführung entpacken)</label>
+                                                        </div>
+                                                    </div>
+                                                    @if (_stepPayloadIsArchive)
+                                                    {
+                                                        <div class="field">
+                                                            <label>Auszuführende Datei im Archiv</label>
+                                                            <input type="text" @bind="_stepCommandFile" placeholder="z. B. setup.exe" />
+                                                        </div>
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    <div class="field">
+                                                        <label>@(_stepInstallerType == "PowerShell" ? "PowerShell-Skript" : "Batch-Skript")</label>
+                                                        <textarea rows="10" class="mono" style="width:100%;" @bind="_stepInlineScript"></textarea>
+                                                        <span class="muted" style="font-size:.8rem;">Installer-Typ oben sollte dazu auf Batch oder PowerShell stehen.</span>
+                                                    </div>
+                                                    <div class="field-row">
+                                                        <div class="field">
+                                                            <label>Argumente</label>
+                                                            <input type="text" @bind="_stepArguments" placeholder="Skript-Parameter (optional)" />
+                                                        </div>
+                                                        <div class="field">
+                                                            <label>Erfolgs-Exitcodes</label>
+                                                            <input type="text" @bind="_stepSuccessExitCodes" placeholder="0,3010" />
+                                                        </div>
+                                                    </div>
+                                                }
                                                 <p class="muted" style="font-size:.8rem;">
                                                     Abschluss-Check (optional): frei definierbares Kommando/Skript, das erst „fertig“
                                                     meldet, wenn der Schritt wirklich abgeschlossen ist (nicht nur der Installer-Prozess).
@@ -745,6 +869,8 @@ else
     private bool _editPayloadIsArchive;
     private string _editUninstallCmd = "";
     private string _editUninstallArgs = "";
+    private bool _editIsInlineScript;
+    private string _editInlineScript = "";
     private string? _editError;
     private List<AssignmentEntity> _assignments = new();
     private List<ClientEntity> _clients = new();
@@ -756,6 +882,7 @@ else
     private int? _stepEditId;
     private string _stepName = "";
     private string _stepInstallerType = "Exe";
+    private string _stepSourceType = "ArchiveFile";
     private string _stepCommandFile = "";
     private string _stepArguments = "";
     private string _stepSuccessExitCodes = "0,3010";
@@ -764,6 +891,12 @@ else
     private string _stepCheckSuccessExitCodes = "0";
     private int _stepCheckPollSeconds = 5;
     private int _stepTimeoutSeconds = 60;
+    private bool _stepPayloadIsArchive;
+    private string _stepInlineScript = "";
+    private ChunkedFileInput? _stepFileInput;
+    private string? _stepUploadId;
+    private bool _stepHasExistingPayload; // editing a step that already has its own payload
+    private string? _stepExistingPayloadName;
     private string? _stepError;
 
     // execution mode
@@ -814,6 +947,8 @@ else
     private string _uninstallArguments = "";
     private bool _payloadIsArchive;
     private bool _makeCurrent = true;
+    private bool _inlineScriptMode;
+    private string _inlineScriptContent = "";
     private ChunkedFileInput? _fileInput;
     private string? _selectedName;
     private string? _uploadId; // completed chunked upload, not yet committed
@@ -1143,6 +1278,20 @@ else
     {
         if (string.IsNullOrWhiteSpace(_arguments))
             _arguments = PackageInspector.DefaultArguments(Enum.Parse<InstallerType>(_installerType));
+        if (_installerType is not ("Bat" or "PowerShell"))
+            _inlineScriptMode = false;
+    }
+
+    private void OnInlineModeChanged(bool on)
+    {
+        _inlineScriptMode = on;
+        _uploadError = null;
+        if (on)
+        {
+            _selectedName = null;
+            _uploadId = null;
+            _payloadIsArchive = false;
+        }
     }
 
     // Stream the selected file once to a temp path and read its version (MSI/EXE).
@@ -1179,6 +1328,12 @@ else
         if (!_canEdit) return;
         _uploadError = null;
         _uploadOk = false;
+
+        if (_inlineScriptMode)
+        {
+            await UploadInlineScriptAsync();
+            return;
+        }
 
         if (_fileInput is null || !_fileInput.HasFile || _uid is null) { _uploadError = "Bitte eine Installationsdatei auswählen."; return; }
         if (string.IsNullOrWhiteSpace(_commandFile)) { _uploadError = "Bitte die auszuführende Datei angeben."; return; }
@@ -1283,12 +1438,92 @@ else
         }
     }
 
+    /// <summary>Saves a Batch/PowerShell version whose source was typed directly
+    /// in the web interface instead of uploaded: generates the script file on the
+    /// server (same storage mechanism as an upload) and creates the version.</summary>
+    private async Task UploadInlineScriptAsync()
+    {
+        _uploading = true;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_inlineScriptContent))
+            {
+                _uploadError = "Bitte ein Skript eingeben.";
+                return;
+            }
+            string version = _version.Trim();
+            if (string.IsNullOrEmpty(version))
+            {
+                _uploadError = "Für ein direkt geschriebenes Skript bitte die Version manuell eintragen.";
+                return;
+            }
+
+            var type = Enum.Parse<InstallerType>(_installerType);
+            string fileName = type == InstallerType.PowerShell ? "install.ps1" : "install.bat";
+
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (await db.PackageVersions.AnyAsync(v => v.PackageId == Id && v.Version == version))
+            {
+                _uploadError = $"Version '{version}' existiert bereits.";
+                return;
+            }
+
+            StoredPayload stored = await Storage.SaveTextAsync(_inlineScriptContent);
+
+            if (_makeCurrent)
+            {
+                await db.PackageVersions
+                    .Where(v => v.PackageId == Id && v.IsCurrent)
+                    .ExecuteUpdateAsync(s => s.SetProperty(v => v.IsCurrent, false));
+            }
+
+            db.PackageVersions.Add(new PackageVersionEntity
+            {
+                PackageId = Id,
+                Version = version,
+                InstallerType = type,
+                CommandFileName = fileName,
+                Arguments = _arguments?.Trim() ?? "",
+                SuccessExitCodes = string.IsNullOrWhiteSpace(_successExitCodes) ? "0,3010" : _successExitCodes.Trim(),
+                UninstallCommand = string.IsNullOrWhiteSpace(_uninstallCommand) ? null : _uninstallCommand.Trim(),
+                UninstallArguments = string.IsNullOrWhiteSpace(_uninstallArguments) ? null : _uninstallArguments.Trim(),
+                PayloadIsArchive = false,
+                PayloadIsInlineScript = true,
+                PayloadFileName = fileName,
+                PayloadStoredName = stored.StoredName,
+                PayloadSha256 = stored.Sha256,
+                PayloadSize = stored.Size,
+                IsCurrent = _makeCurrent,
+                CurrentSinceUtc = _makeCurrent ? DateTime.UtcNow : null,
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+            await Audit.LogAsync("Paketversion (Inline-Skript) angelegt", _package?.Name, $"Version {version}");
+
+            _uploadOk = true;
+            _version = _arguments = "";
+            _successExitCodes = "0,3010";
+            _uninstallCommand = _uninstallArguments = "";
+            _inlineScriptContent = "";
+            _inlineScriptMode = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _uploadError = "Speichern fehlgeschlagen: " + ex.Message;
+        }
+        finally
+        {
+            _uploading = false;
+        }
+    }
+
     private static string UninstallText(PackageVersionEntity v)
         => string.IsNullOrWhiteSpace(v.UninstallCommand)
             ? "—"
             : $"{v.UninstallCommand} {v.UninstallArguments}".Trim();
 
-    private void BeginEditVersion(PackageVersionEntity v)
+    private async Task BeginEditVersion(PackageVersionEntity v)
     {
         _editVersionId = v.Id;
         _editVersion = v.Version;
@@ -1299,6 +1534,10 @@ else
         _editPayloadIsArchive = v.PayloadIsArchive;
         _editUninstallCmd = v.UninstallCommand ?? "";
         _editUninstallArgs = v.UninstallArguments ?? "";
+        _editIsInlineScript = v.PayloadIsInlineScript;
+        _editInlineScript = v.PayloadIsInlineScript && Storage.Exists(v.PayloadStoredName)
+            ? await Storage.ReadTextAsync(v.PayloadStoredName)
+            : "";
         _editError = null;
     }
 
@@ -1324,6 +1563,11 @@ else
             _editError = "Bitte die auszuführende Datei angeben.";
             return;
         }
+        if (_editIsInlineScript && string.IsNullOrWhiteSpace(_editInlineScript))
+        {
+            _editError = "Das Skript darf nicht leer sein.";
+            return;
+        }
 
         await using var db = await DbFactory.CreateDbContextAsync();
 
@@ -1346,6 +1590,13 @@ else
         v.PayloadIsArchive = _editPayloadIsArchive;
         v.UninstallCommand = string.IsNullOrWhiteSpace(_editUninstallCmd) ? null : _editUninstallCmd.Trim();
         v.UninstallArguments = string.IsNullOrWhiteSpace(_editUninstallArgs) ? null : _editUninstallArgs.Trim();
+
+        if (v.PayloadIsInlineScript)
+        {
+            StoredPayload rewritten = await Storage.OverwriteTextAsync(v.PayloadStoredName, _editInlineScript);
+            v.PayloadSha256 = rewritten.Sha256;
+            v.PayloadSize = rewritten.Size;
+        }
 
         await db.SaveChangesAsync();
         await Audit.LogAsync("Paketversion bearbeitet", _package?.Name, $"Version {oldVersion}" + (oldVersion != version ? $" → {version}" : ""));
@@ -1373,10 +1624,12 @@ else
     {
         if (!_canEdit) return;
         await using var db = await DbFactory.CreateDbContextAsync();
-        var v = await db.PackageVersions.FindAsync(versionId);
+        var v = await db.PackageVersions.Include(x => x.Steps).FirstOrDefaultAsync(x => x.Id == versionId);
         if (v is not null)
         {
             Storage.Delete(v.PayloadStoredName);
+            foreach (var s in v.Steps)
+                if (!string.IsNullOrEmpty(s.PayloadStoredName)) Storage.Delete(s.PayloadStoredName);
             db.PackageVersions.Remove(v);
             await db.SaveChangesAsync();
         }
@@ -1400,6 +1653,7 @@ else
         _stepEditId = null;
         _stepName = "";
         _stepInstallerType = "Exe";
+        _stepSourceType = "ArchiveFile";
         _stepCommandFile = "";
         _stepArguments = "";
         _stepSuccessExitCodes = "0,3010";
@@ -1408,16 +1662,22 @@ else
         _stepCheckSuccessExitCodes = "0";
         _stepCheckPollSeconds = 5;
         _stepTimeoutSeconds = 60;
+        _stepPayloadIsArchive = false;
+        _stepInlineScript = "";
+        _stepUploadId = null;
+        _stepHasExistingPayload = false;
+        _stepExistingPayloadName = null;
         _stepError = null;
     }
 
-    private void BeginEditStep(int versionId, PackageStepEntity s)
+    private async Task BeginEditStep(int versionId, PackageStepEntity s)
     {
         _stepsVersionId = versionId;
         _stepFormOpen = true;
         _stepEditId = s.Id;
         _stepName = s.Name;
         _stepInstallerType = s.InstallerType.ToString();
+        _stepSourceType = s.SourceType.ToString();
         _stepCommandFile = s.CommandFileName;
         _stepArguments = s.Arguments;
         _stepSuccessExitCodes = s.SuccessExitCodes;
@@ -1426,6 +1686,13 @@ else
         _stepCheckSuccessExitCodes = s.CompletionCheckSuccessExitCodes;
         _stepCheckPollSeconds = s.CompletionCheckPollIntervalSeconds > 0 ? s.CompletionCheckPollIntervalSeconds : 5;
         _stepTimeoutSeconds = s.TimeoutSeconds > 0 ? s.TimeoutSeconds : 60;
+        _stepPayloadIsArchive = s.PayloadIsArchive;
+        _stepUploadId = null;
+        _stepHasExistingPayload = s.SourceType != StepSourceType.ArchiveFile && !string.IsNullOrEmpty(s.PayloadStoredName);
+        _stepExistingPayloadName = s.PayloadFileName;
+        _stepInlineScript = s.SourceType == StepSourceType.InlineScript && _stepHasExistingPayload && Storage.Exists(s.PayloadStoredName)
+            ? await Storage.ReadTextAsync(s.PayloadStoredName)
+            : "";
         _stepError = null;
     }
 
@@ -1436,15 +1703,53 @@ else
         _stepError = null;
     }
 
+    // On selection: derive archive flag and (if not an archive) the command file
+    // name from the step's own uploaded file name, same as for a new version.
+    private void OnStepFileSelected((string Name, long Size) file)
+    {
+        _stepUploadId = null;
+        _stepPayloadIsArchive = PackageInspector.IsArchive(file.Name);
+        if (!_stepPayloadIsArchive) _stepCommandFile = file.Name;
+    }
+
+    /// <summary>Uploads the step's own selected file in chunks (resuming if
+    /// possible) and returns the path of the complete upload on the server.</summary>
+    private async Task<string?> EnsureStepUploadedAsync()
+    {
+        if (_stepFileInput is null || !_stepFileInput.HasFile || _uid is null) return null;
+        if (_stepUploadId is null)
+            _stepUploadId = await _stepFileInput.UploadAsync();
+        string? path = Uploads.CompletedPath(_stepUploadId, _uid.Value);
+        if (path is null) _stepUploadId = null;
+        return path;
+    }
+
     private async Task SaveStep(int versionId)
     {
         if (!_canEdit) return;
         _stepError = null;
 
         string name = _stepName.Trim();
-        string commandFile = _stepCommandFile.Trim();
+        var sourceType = Enum.Parse<StepSourceType>(_stepSourceType);
+
         if (string.IsNullOrEmpty(name)) { _stepError = "Bitte einen Namen angeben."; return; }
-        if (string.IsNullOrEmpty(commandFile)) { _stepError = "Bitte die auszuführende Datei angeben."; return; }
+
+        string commandFile = _stepCommandFile.Trim();
+        if (sourceType == StepSourceType.ArchiveFile && string.IsNullOrEmpty(commandFile))
+        {
+            _stepError = "Bitte die auszuführende Datei angeben.";
+            return;
+        }
+        if (sourceType == StepSourceType.InlineScript && string.IsNullOrWhiteSpace(_stepInlineScript))
+        {
+            _stepError = "Bitte ein Skript eingeben.";
+            return;
+        }
+        if (sourceType == StepSourceType.OwnPayload && _stepPayloadIsArchive && string.IsNullOrEmpty(commandFile))
+        {
+            _stepError = "Bitte die auszuführende Datei im Archiv angeben.";
+            return;
+        }
 
         await using var db = await DbFactory.CreateDbContextAsync();
         var version = await db.PackageVersions.FirstOrDefaultAsync(v => v.Id == versionId && v.PackageId == Id);
@@ -1456,6 +1761,43 @@ else
         string? checkArguments = string.IsNullOrWhiteSpace(_stepCheckArguments) ? null : _stepCheckArguments.Trim();
         int pollSeconds = Math.Max(1, _stepCheckPollSeconds);
         int timeoutSeconds = Math.Max(1, _stepTimeoutSeconds);
+
+        // Resolve the step's own payload (OwnPayload: chunked upload; InlineScript:
+        // generated script file). Null = keep the step's existing payload unchanged
+        // (editing without replacing it); only possible when editing.
+        StoredPayload? newPayload = null;
+        string? newPayloadFileName = null;
+        string? oldStoredNameToDelete = null;
+
+        if (sourceType == StepSourceType.OwnPayload)
+        {
+            if (_stepFileInput is not null && _stepFileInput.HasFile)
+            {
+                if (_uid is null || await EnsureStepUploadedAsync() is null)
+                {
+                    _stepError = "Upload fehlgeschlagen – bitte erneut versuchen.";
+                    return;
+                }
+                (StoredPayload stored, string uploadedName) = await Uploads.CommitAsync(_stepUploadId!, _uid.Value);
+                _stepUploadId = null;
+                await _stepFileInput.CompletedAsync();
+                newPayload = stored;
+                newPayloadFileName = uploadedName;
+                if (!_stepPayloadIsArchive) commandFile = uploadedName;
+            }
+            else if (!_stepHasExistingPayload)
+            {
+                _stepError = "Bitte eine Datei hochladen.";
+                return;
+            }
+        }
+        else if (sourceType == StepSourceType.InlineScript)
+        {
+            string fileName = Enum.Parse<InstallerType>(_stepInstallerType) == InstallerType.PowerShell ? "step.ps1" : "step.bat";
+            newPayload = await Storage.SaveTextAsync(_stepInlineScript);
+            newPayloadFileName = fileName;
+            commandFile = fileName;
+        }
 
         if (_stepEditId is null)
         {
@@ -1470,8 +1812,14 @@ else
                 StepOrder = nextOrder,
                 Name = name,
                 InstallerType = Enum.Parse<InstallerType>(_stepInstallerType),
-                CommandFileName = commandFile,
+                SourceType = sourceType,
+                CommandFileName = sourceType == StepSourceType.ArchiveFile ? commandFile : (_stepPayloadIsArchive ? commandFile : ""),
                 Arguments = _stepArguments?.Trim() ?? "",
+                PayloadFileName = newPayloadFileName ?? "",
+                PayloadStoredName = newPayload?.StoredName ?? "",
+                PayloadSha256 = newPayload?.Sha256 ?? "",
+                PayloadSize = newPayload?.Size ?? 0,
+                PayloadIsArchive = sourceType == StepSourceType.OwnPayload && _stepPayloadIsArchive,
                 SuccessExitCodes = successExitCodes,
                 CompletionCheckCommand = checkCommand,
                 CompletionCheckArguments = checkArguments,
@@ -1489,7 +1837,7 @@ else
 
             s.Name = name;
             s.InstallerType = Enum.Parse<InstallerType>(_stepInstallerType);
-            s.CommandFileName = commandFile;
+            s.SourceType = sourceType;
             s.Arguments = _stepArguments?.Trim() ?? "";
             s.SuccessExitCodes = successExitCodes;
             s.CompletionCheckCommand = checkCommand;
@@ -1497,7 +1845,33 @@ else
             s.CompletionCheckSuccessExitCodes = checkSuccessExitCodes;
             s.CompletionCheckPollIntervalSeconds = pollSeconds;
             s.TimeoutSeconds = timeoutSeconds;
+
+            if (!string.IsNullOrEmpty(s.PayloadStoredName) && (sourceType == StepSourceType.ArchiveFile || newPayload is not null))
+                oldStoredNameToDelete = s.PayloadStoredName;
+
+            if (sourceType == StepSourceType.ArchiveFile)
+            {
+                s.CommandFileName = commandFile;
+                s.PayloadFileName = ""; s.PayloadStoredName = ""; s.PayloadSha256 = ""; s.PayloadSize = 0; s.PayloadIsArchive = false;
+            }
+            else if (newPayload is not null)
+            {
+                s.CommandFileName = _stepPayloadIsArchive ? commandFile : "";
+                s.PayloadFileName = newPayloadFileName ?? "";
+                s.PayloadStoredName = newPayload.StoredName;
+                s.PayloadSha256 = newPayload.Sha256;
+                s.PayloadSize = newPayload.Size;
+                s.PayloadIsArchive = sourceType == StepSourceType.OwnPayload && _stepPayloadIsArchive;
+            }
+            else if (sourceType == StepSourceType.OwnPayload)
+            {
+                // Keeping the existing own payload, only its "is archive"/command file may change.
+                s.PayloadIsArchive = _stepPayloadIsArchive;
+                s.CommandFileName = _stepPayloadIsArchive ? commandFile : "";
+            }
+
             await db.SaveChangesAsync();
+            if (oldStoredNameToDelete is not null) Storage.Delete(oldStoredNameToDelete);
             await Audit.LogAsync("Step bearbeitet", _package?.Name, $"Version {version.Version}: {name}");
         }
 
@@ -1513,11 +1887,13 @@ else
         var s = await db.PackageSteps.FirstOrDefaultAsync(x => x.Id == stepId && x.PackageVersionId == versionId);
         if (s is null) return;
         string name = s.Name;
+        if (!string.IsNullOrEmpty(s.PayloadStoredName)) Storage.Delete(s.PayloadStoredName);
         db.PackageSteps.Remove(s);
         await db.SaveChangesAsync();
         await Audit.LogAsync("Step gelöscht", _package?.Name, name);
         await LoadAsync();
     }
+
 
     /// <summary>Swaps StepOrder with the neighbouring step (direction -1 = up, +1 =
     /// down). Three single-property saves through a temporary, unused order value
@@ -1555,12 +1931,24 @@ else
             ? "—"
             : $"{s.CompletionCheckCommand} (alle {s.CompletionCheckPollIntervalSeconds}s, Timeout {s.TimeoutSeconds}s)";
 
+    private static string SourceLabel(PackageStepEntity s) => s.SourceType switch
+    {
+        StepSourceType.OwnPayload => "Eigene Datei",
+        StepSourceType.InlineScript => "Skript (inline)",
+        _ => "Archiv der Version",
+    };
+
     private async Task DeletePackage()
     {
         if (!_canEdit) return;
         await using var db = await DbFactory.CreateDbContextAsync();
-        var versions = await db.PackageVersions.Where(v => v.PackageId == Id).ToListAsync();
-        foreach (var v in versions) Storage.Delete(v.PayloadStoredName);
+        var versions = await db.PackageVersions.Include(v => v.Steps).Where(v => v.PackageId == Id).ToListAsync();
+        foreach (var v in versions)
+        {
+            Storage.Delete(v.PayloadStoredName);
+            foreach (var s in v.Steps)
+                if (!string.IsNullOrEmpty(s.PayloadStoredName)) Storage.Delete(s.PayloadStoredName);
+        }
         var p = await db.Packages.FindAsync(Id);
         if (p is not null) { db.Packages.Remove(p); await db.SaveChangesAsync(); }
         Nav.NavigateTo("/packages");
