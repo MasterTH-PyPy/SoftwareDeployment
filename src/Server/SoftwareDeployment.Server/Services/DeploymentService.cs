@@ -83,13 +83,22 @@ public sealed class DeploymentService(
 
         // AD-based assignments (computer/group/user via SID) AND direct client
         // assignments (no AD needed). The direct path makes local/no-domain
-        // testing and pilot rollouts work.
-        List<int> assignedPackageIds = await db.Assignments
+        // testing and pilot rollouts work. Each row either includes or (if
+        // IsExclusion) excludes the target from the package.
+        List<(int PackageId, bool IsExclusion)> matchingAssignments = await db.Assignments
             .Where(a => (a.TargetType == AssignmentTargetType.Client && a.TargetSid == clientIdKey)
                         || (a.TargetType != AssignmentTargetType.Client && sidList.Contains(a.TargetSid)))
-            .Select(a => a.PackageId)
-            .Distinct()
+            .Select(a => new ValueTuple<int, bool>(a.PackageId, a.IsExclusion))
             .ToListAsync(ct);
+
+        List<int> assignedPackageIds = matchingAssignments
+            .Where(a => !a.IsExclusion).Select(a => a.PackageId).Distinct().ToList();
+
+        // Exclusions win over an include for the same package (e.g. "all
+        // computers" assigned, but this user/group/PC excluded) — unless the
+        // admin forces it or a hard dependency pulls it in anyway (see below).
+        HashSet<int> excludedPackageIds = matchingAssignments
+            .Where(a => a.IsExclusion).Select(a => a.PackageId).ToHashSet();
 
         // Forced packages (admin pressed "Force") are delivered even if not assigned.
         HashSet<int> forcedPackageIds = (await db.ClientPackageStates
@@ -105,8 +114,9 @@ public sealed class DeploymentService(
             .ToListAsync(ct)).ToHashSet();
 
         var candidateIds = assignedPackageIds.ToHashSet();
-        candidateIds.UnionWith(forcedPackageIds);
-        candidateIds.ExceptWith(uninstallPackageIds);
+        candidateIds.ExceptWith(excludedPackageIds); // exclusion beats a plain assignment
+        candidateIds.UnionWith(forcedPackageIds);    // an explicit per-client Force still wins
+        candidateIds.ExceptWith(uninstallPackageIds); // an explicit Uninstall request wins last
 
         if (candidateIds.Count == 0 && uninstallPackageIds.Count == 0)
         {

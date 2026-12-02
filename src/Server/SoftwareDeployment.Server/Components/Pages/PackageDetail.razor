@@ -392,7 +392,15 @@ else
     {
     <!-- ---- assignments ---- -->
     <div class="card">
-        <h2>Zuweisungen (@_assignments.Count)</h2>
+        <h2>Zuweisungen (@_assignments.Count(a => !a.IsExclusion))</h2>
+        <p class="muted">
+            Ein Paket per Gruppe/Computer/Benutzer breit zuweisen (z. B. an eine „alle Computer"-Gruppe)
+            und einzelne Benutzer, Gruppen, Computer oder direkte Clients davon <strong>ausschließen</strong> –
+            etwa wenn ein bestimmter Benutzer kein 7-Zip bekommen soll, obwohl es allen zugewiesen ist.
+            Ein Ausschluss gewinnt gegen eine Zuweisung; „Force" auf der Client-Seite gewinnt wiederum gegen
+            einen Ausschluss. Ist das Paket eine zwingende Abhängigkeit eines anderen zugewiesenen Pakets,
+            wird es trotz Ausschluss mitinstalliert.
+        </p>
         @if (!Ad.IsAvailable)
         {
             <div class="alert alert-warning">
@@ -431,7 +439,10 @@ else
                                 <td>@p.DisplayName</td>
                                 <td class="mono">@p.SamAccountName</td>
                                 <td class="mono">@Short(p.Sid)</td>
-                                <td><button class="btn btn-sm btn-primary" @onclick="() => AddAssignment(p)">Zuweisen</button></td>
+                                <td class="actions">
+                                    <button class="btn btn-sm btn-primary" @onclick="() => AddAssignment(p, false)">Zuweisen</button>
+                                    <button class="btn btn-sm" @onclick="() => AddAssignment(p, true)">Ausschließen</button>
+                                </td>
                             </tr>
                         }
                     </tbody>
@@ -440,7 +451,7 @@ else
         }
 
         <h2 style="margin-top:1.25rem;">Direkt an registrierten Client (ohne AD)</h2>
-        <p class="muted">Ideal für lokale Tests ohne Domäne und für Pilot-Rollouts: Paket einem konkret angemeldeten Rechner zuweisen – unabhängig von Active Directory.</p>
+        <p class="muted">Ideal für lokale Tests ohne Domäne und für Pilot-Rollouts: Paket einem konkret angemeldeten Rechner zuweisen oder ausschließen – unabhängig von Active Directory.</p>
         @if (_clients.Count == 0)
         {
             <div class="table-empty">Noch keine Clients registriert.</div>
@@ -456,14 +467,20 @@ else
                             <td><strong>@c.MachineName</strong></td>
                             <td class="mono">@c.Domain</td>
                             <td>@StatusBadge.Render(c.Status)</td>
-                            <td>
-                                @if (_assignedClientIds.Contains(c.Id))
+                            <td class="actions">
+                                @{ var existing = ClientAssignment(c.Id); }
+                                @if (existing is { IsExclusion: false })
                                 {
-                                    <span class="muted">zugewiesen</span>
+                                    <span class="badge badge-approved">zugewiesen</span>
+                                }
+                                else if (existing is { IsExclusion: true })
+                                {
+                                    <span class="badge badge-pending">ausgeschlossen</span>
                                 }
                                 else
                                 {
-                                    <button class="btn btn-sm btn-primary" @onclick="() => AddClientAssignment(c)">Zuweisen</button>
+                                    <button class="btn btn-sm btn-primary" @onclick="() => AddClientAssignment(c, false)">Zuweisen</button>
+                                    <button class="btn btn-sm" @onclick="() => AddClientAssignment(c, true)">Ausschließen</button>
                                 }
                             </td>
                         </tr>
@@ -480,11 +497,21 @@ else
         else
         {
             <table>
-                <thead><tr><th>Typ</th><th>Ziel</th><th>SID</th><th></th></tr></thead>
+                <thead><tr><th>Art</th><th>Typ</th><th>Ziel</th><th>SID</th><th></th></tr></thead>
                 <tbody>
                     @foreach (var a in _assignments)
                     {
                         <tr>
+                            <td>
+                                @if (a.IsExclusion)
+                                {
+                                    <span class="badge badge-pending">Ausschluss</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-approved">Zuweisung</span>
+                                }
+                            </td>
                             <td>@TargetLabel(a.TargetType)</td>
                             <td><strong>@a.TargetName</strong></td>
                             <td class="mono">@Short(a.TargetSid)</td>
@@ -497,6 +524,7 @@ else
     </div>
     }
 }
+
 
 @code {
     [Parameter] public int Id { get; set; }
@@ -515,7 +543,7 @@ else
     private string _editUninstallArgs = "";
     private List<AssignmentEntity> _assignments = new();
     private List<ClientEntity> _clients = new();
-    private HashSet<Guid> _assignedClientIds = new();
+    private Dictionary<Guid, AssignmentEntity> _clientAssignments = new();
 
     // execution mode
     private string _executionMode = "OnChange";
@@ -632,12 +660,14 @@ else
 
         _clients = await db.Clients.OrderBy(c => c.MachineName).ToListAsync();
 
-        _assignedClientIds = _assignments
+        _clientAssignments = _assignments
             .Where(a => a.TargetType == AssignmentTargetType.Client)
-            .Select(a => Guid.TryParse(a.TargetSid, out var g) ? g : Guid.Empty)
-            .Where(g => g != Guid.Empty)
-            .ToHashSet();
+            .Select(a => (Id: Guid.TryParse(a.TargetSid, out var g) ? g : Guid.Empty, Assignment: a))
+            .Where(x => x.Id != Guid.Empty)
+            .ToDictionary(x => x.Id, x => x.Assignment);
     }
+
+    private AssignmentEntity? ClientAssignment(Guid clientId) => _clientAssignments.GetValueOrDefault(clientId);
 
     private async Task ToggleEnabled(ChangeEventArgs e)
     {
@@ -1102,11 +1132,12 @@ else
         _searchResults = Ad.Search(type, _searchTerm, 50).ToList();
     }
 
-    private async Task AddAssignment(DirectoryPrincipal p)
+    private async Task AddAssignment(DirectoryPrincipal p, bool isExclusion)
     {
         if (!_isSuper) return;
         await using var db = await DbFactory.CreateDbContextAsync();
-        if (!await db.Assignments.AnyAsync(a => a.PackageId == Id && a.TargetSid == p.Sid))
+        var existing = await db.Assignments.FirstOrDefaultAsync(a => a.PackageId == Id && a.TargetSid == p.Sid);
+        if (existing is null)
         {
             db.Assignments.Add(new AssignmentEntity
             {
@@ -1114,19 +1145,28 @@ else
                 TargetType = p.Kind,
                 TargetSid = p.Sid,
                 TargetName = p.DisplayName,
+                IsExclusion = isExclusion,
                 CreatedAtUtc = DateTime.UtcNow,
             });
-            await db.SaveChangesAsync();
         }
+        else
+        {
+            existing.IsExclusion = isExclusion; // re-pick include/exclude for the same target
+            existing.TargetName = p.DisplayName;
+        }
+        await db.SaveChangesAsync();
+        await Audit.LogAsync(isExclusion ? "Paket ausgeschlossen" : "Paket zugewiesen",
+            _package?.Name, $"{TargetLabel(p.Kind)} {p.DisplayName}");
         await LoadAsync();
     }
 
-    private async Task AddClientAssignment(ClientEntity c)
+    private async Task AddClientAssignment(ClientEntity c, bool isExclusion)
     {
         if (!_isSuper) return;
         string sid = c.Id.ToString();
         await using var db = await DbFactory.CreateDbContextAsync();
-        if (!await db.Assignments.AnyAsync(a => a.PackageId == Id && a.TargetSid == sid))
+        var existing = await db.Assignments.FirstOrDefaultAsync(a => a.PackageId == Id && a.TargetSid == sid);
+        if (existing is null)
         {
             db.Assignments.Add(new AssignmentEntity
             {
@@ -1134,10 +1174,18 @@ else
                 TargetType = AssignmentTargetType.Client,
                 TargetSid = sid,
                 TargetName = c.MachineName,
+                IsExclusion = isExclusion,
                 CreatedAtUtc = DateTime.UtcNow,
             });
-            await db.SaveChangesAsync();
         }
+        else
+        {
+            existing.IsExclusion = isExclusion;
+            existing.TargetName = c.MachineName;
+        }
+        await db.SaveChangesAsync();
+        await Audit.LogAsync(isExclusion ? "Paket ausgeschlossen" : "Paket zugewiesen",
+            _package?.Name, $"Client (direkt) {c.MachineName}");
         await LoadAsync();
     }
 
@@ -1146,7 +1194,13 @@ else
         if (!_isSuper) return;
         await using var db = await DbFactory.CreateDbContextAsync();
         var a = await db.Assignments.FindAsync(assignmentId);
-        if (a is not null) { db.Assignments.Remove(a); await db.SaveChangesAsync(); }
+        if (a is not null)
+        {
+            db.Assignments.Remove(a);
+            await db.SaveChangesAsync();
+            await Audit.LogAsync(a.IsExclusion ? "Ausschluss entfernt" : "Zuweisung entfernt",
+                _package?.Name, $"{TargetLabel(a.TargetType)} {a.TargetName}");
+        }
         await LoadAsync();
     }
 
