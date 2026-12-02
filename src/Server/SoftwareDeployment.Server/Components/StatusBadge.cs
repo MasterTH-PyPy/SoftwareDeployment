@@ -26,6 +26,12 @@ public static class StatusBadge
     public static MarkupString RenderEnabled() => Pill("badge-approved", "Aktiv");
     public static MarkupString RenderDisabled() => Pill("badge-muted", "Deaktiviert");
 
+    /// <summary>Marks a log row as a "Debug-Lauf" (admin-triggered test run
+    /// directly on a client, see docs/architecture.md) instead of a normal
+    /// rollout-driven install.</summary>
+    public static MarkupString RenderDebugRun(bool isDebugRun)
+        => isDebugRun ? Pill("badge-pending", "Debug-Lauf") : new MarkupString("<span class=\"muted\">Rollout</span>");
+
     /// <summary>"Aktiv"-Badge wenn aktuell, sonst leer – immer MarkupString, damit
     /// Razor es als HTML rendert statt es zu encodieren.</summary>
     public static MarkupString Current(bool isCurrent)

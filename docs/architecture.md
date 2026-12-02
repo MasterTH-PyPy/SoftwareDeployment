@@ -130,6 +130,54 @@ Die Steps gelten ausschließlich innerhalb eines Pakets; eine Kette über
 mehrere Katalogeinträge hinweg gibt es nicht – dafür bleiben die
 paketübergreifenden Abhängigkeiten zuständig.
 
+### Debug-Lauf
+
+Zum Testen einer neuen oder gerade deaktivierten Paketversion, bevor sie an
+alle Clients geht: **„Aktiv" (`Packages.IsEnabled`) ausschalten** entzieht dem
+Paket serverseitig *jede* normale Verteilung – auch „Force" aus dem
+Web-Interface greift dann nicht mehr (`DeploymentService` filtert
+`Package.IsEnabled` schon bei der Auswahl der aktuellen Version). So ist
+sichergestellt, dass kein Client es versehentlich bekommt, während es noch
+nicht fertig ist.
+
+Für den Test selbst gibt es im **Agent-GUI auf dem Client** (elevated, wie
+„Jetzt ausführen") einen eigenen Tab **„Debug-Lauf"**:
+
+1. **Katalog laden**: `GET /api/v1/packages/debug-catalog` liefert *alle*
+   Pakete mit allen Versionen (Name, „Aktiv"-Status, „aktuell"-Markierung) –
+   unabhängig von Zuweisung, Freigabe oder `IsEnabled`. Nur ein freigegebener
+   Client darf das abfragen.
+2. Der Admin wählt Paket + Version aus und startet **„Debug-Lauf starten"**.
+3. `GET /api/v1/packages/{id}/debug-task?version=…` liefert den fertigen
+   `DeploymentTaskDto` für genau diese Version
+   (`DeploymentService.BuildDebugTaskAsync`) – bewusst **ohne** die Prüfungen
+   auf `IsEnabled`, Zuweisung, Wartungsfenster, Pilotgruppe oder
+   Abhängigkeiten. Die Aufgabe ist als `IsDebugRun = true` markiert.
+4. Der Agent lädt Payload/Step-Payloads über eigene Endpunkte
+   (`…/debug-payload`, `/steps/{id}/debug-payload`), die ebenfalls ohne
+   Zuweisungsprüfung auskommen (nur: freigegebener Client), und führt die
+   Installation bzw. die Steps genau wie sonst mit `InstallRunner` aus.
+5. **Live-Fortschritt pro Step**: `InstallRunner` ruft dabei einen optionalen
+   Callback (`Action<DebugStepProgress>`) auf – vor jedem Step („Wird
+   ausgeführt"/„Lädt Payload herunter"), bei einem laufenden Abschluss-Check
+   („Wartet auf Abschluss-Check") und am Ende jedes Steps
+   („OK"/„Timeout – weiter"/„Fehlgeschlagen", mit Exitcode und Meldung). Der
+   GUI-Tab trägt das live in eine Liste ein, statt nur das Endergebnis zu
+   zeigen. Für ein flaches, stepfreies Paket wird ein einziger synthetischer
+   „Step" gemeldet, damit die Anzeige einheitlich bleibt.
+6. Am Ende meldet der Agent das Ergebnis trotzdem per
+   `POST /api/v1/clients/report` an den Server – weiterhin mit
+   `IsDebugRun = true`. Der Server protokolliert es in `InstallLogs`
+   (Protokoll-Seite zeigt die Spalte „Art": „Debug-Lauf" vs. „Rollout"), lässt
+   dabei aber `ClientPackageStates` unberührt: ein Testlauf verändert nicht,
+   was als „auf diesem Client installiert" gilt, und braucht auch keine
+   Zuweisung, um protokolliert zu werden.
+
+Ein Debug-Lauf ist damit vollständig von der normalen Verteilung getrennt:
+Er betrifft nur den einen Client, an dem er ausgelöst wurde, verändert keinen
+Installationsstand und funktioniert für jede Paketversion im Katalog –
+gerade auch für eine (noch) deaktivierte.
+
 ## Datenmodell (SQLite)
 
 - `Clients` — Maschine, Domäne, Status, API-Key-Hash, zuletzt gesehen, Benutzer.

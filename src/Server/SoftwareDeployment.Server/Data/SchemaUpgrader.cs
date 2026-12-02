@@ -57,6 +57,7 @@ public static class SchemaUpgrader
         ("PackageSteps", "PayloadSha256", "TEXT NOT NULL DEFAULT ''"),
         ("PackageSteps", "PayloadSize", "INTEGER NOT NULL DEFAULT 0"),
         ("PackageSteps", "PayloadIsArchive", "INTEGER NOT NULL DEFAULT 0"),
+        ("InstallLogs", "IsDebugRun", "INTEGER NOT NULL DEFAULT 0"),
     };
 
     /// <summary>Tables introduced after the first release; created on existing DBs.

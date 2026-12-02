@@ -129,6 +129,16 @@ public sealed class DeploymentTaskDto
     /// once an earlier one has actually taken effect, not just exited.
     /// </summary>
     public List<DeploymentStepDto> Steps { get; set; } = new();
+
+    /// <summary>
+    /// True only for a task built by <c>DeploymentService.BuildDebugTaskAsync</c>
+    /// for the agent GUI's "Debug-Lauf": the client must then download the
+    /// payload/step payloads via the debug-payload endpoints (no assignment
+    /// check) and, on report, the server must log the result without touching
+    /// ClientPackageStates (a test run is not a real rollout). Never set by the
+    /// normal poll path.
+    /// </summary>
+    public bool IsDebugRun { get; set; }
 }
 
 /// <summary>

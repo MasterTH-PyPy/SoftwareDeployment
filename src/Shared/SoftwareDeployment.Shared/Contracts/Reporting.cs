@@ -31,4 +31,12 @@ public sealed class InstallResultDto
 
     public DateTimeOffset StartedAtUtc { get; set; }
     public DateTimeOffset FinishedAtUtc { get; set; }
+
+    /// <summary>
+    /// Mirrors <see cref="DeploymentTaskDto.IsDebugRun"/>: set by the agent for a
+    /// result it got from a "Debug-Lauf" task, so the server logs it for
+    /// traceability but never updates ClientPackageStates or requires the
+    /// package to be assigned to this client.
+    /// </summary>
+    public bool IsDebugRun { get; set; }
 }
