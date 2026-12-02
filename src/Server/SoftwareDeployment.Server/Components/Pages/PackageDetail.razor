@@ -613,13 +613,29 @@ else
                     <tbody>
                         @foreach (var p in _searchResults)
                         {
+                            var existingP = AssignmentBySid(p.Sid);
                             <tr>
                                 <td>@p.DisplayName</td>
                                 <td class="mono">@p.SamAccountName</td>
                                 <td class="mono">@Short(p.Sid)</td>
                                 <td class="actions">
-                                    <button class="btn btn-sm btn-primary" @onclick="() => AddAssignment(p, false)">Zuweisen</button>
-                                    <button class="btn btn-sm" @onclick="() => AddAssignment(p, true)">Ausschließen</button>
+                                    @if (existingP is { IsExclusion: false } a1)
+                                    {
+                                        <span class="badge badge-approved">zugewiesen</span>
+                                        <button class="btn btn-sm" @onclick="() => AddAssignment(p, true)">→ Ausschließen</button>
+                                        <button class="btn btn-danger btn-sm" @onclick="() => RemoveAssignment(a1.Id)">Entfernen</button>
+                                    }
+                                    else if (existingP is { IsExclusion: true } a2)
+                                    {
+                                        <span class="badge badge-pending">ausgeschlossen</span>
+                                        <button class="btn btn-sm" @onclick="() => AddAssignment(p, false)">→ Zuweisen</button>
+                                        <button class="btn btn-danger btn-sm" @onclick="() => RemoveAssignment(a2.Id)">Entfernen</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-primary" @onclick="() => AddAssignment(p, false)">Zuweisen</button>
+                                        <button class="btn btn-sm" @onclick="() => AddAssignment(p, true)">Ausschließen</button>
+                                    }
                                 </td>
                             </tr>
                         }
@@ -650,10 +666,14 @@ else
                                 @if (existing is { IsExclusion: false })
                                 {
                                     <span class="badge badge-approved">zugewiesen</span>
+                                    <button class="btn btn-sm" @onclick="() => AddClientAssignment(c, true)">→ Ausschließen</button>
+                                    <button class="btn btn-danger btn-sm" @onclick="() => RemoveAssignment(existing.Id)">Entfernen</button>
                                 }
                                 else if (existing is { IsExclusion: true })
                                 {
                                     <span class="badge badge-pending">ausgeschlossen</span>
+                                    <button class="btn btn-sm" @onclick="() => AddClientAssignment(c, false)">→ Zuweisen</button>
+                                    <button class="btn btn-danger btn-sm" @onclick="() => RemoveAssignment(existing.Id)">Entfernen</button>
                                 }
                                 else
                                 {
@@ -870,6 +890,10 @@ else
     }
 
     private AssignmentEntity? ClientAssignment(Guid clientId) => _clientAssignments.GetValueOrDefault(clientId);
+
+    /// <summary>Lookup by raw target SID, for the AD-search-results table (which,
+    /// unlike the client table, has no pre-built dictionary).</summary>
+    private AssignmentEntity? AssignmentBySid(string sid) => _assignments.FirstOrDefault(a => a.TargetSid == sid);
 
     private async Task ToggleEnabled(ChangeEventArgs e)
     {
