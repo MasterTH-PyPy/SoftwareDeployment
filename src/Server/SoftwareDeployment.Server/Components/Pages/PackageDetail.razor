@@ -247,7 +247,7 @@ else
             <div class="field">
                 <label>Version</label>
                 <input type="text" @bind="_version" placeholder="z. B. 23.01 (leer = aus Datei lesen)" />
-                <button class="btn btn-sm" type="button" @onclick="ReadVersionFromFile" style="margin-top:.4rem;">Version aus Datei lesen</button>
+                <button class="btn btn-primary btn-sm" type="button" @onclick="ReadVersionFromFile" style="margin-top:.4rem;">Version aus Datei lesen</button>
             </div>
             <div class="field">
                 <label>Installer-Typ</label>
@@ -349,7 +349,7 @@ else
                                     {
                                         <button class="btn btn-sm" @onclick="() => SetCurrent(v.Id)">Aktiv setzen</button>
                                     }
-                                    <button class="btn btn-sm" @onclick="() => BeginEditUninstall(v)">Deinstall.</button>
+                                    <button class="btn btn-sm" @onclick="() => BeginEditVersion(v)">Bearbeiten</button>
                                     <button class="btn btn-danger btn-sm" @onclick="() => DeleteVersion(v.Id)">Löschen</button>
                                 }
                             </td>
@@ -358,24 +358,63 @@ else
                         {
                             <tr>
                                 <td colspan="8">
+                                    @if (_editError is not null)
+                                    {
+                                        <div class="alert alert-danger" style="margin-bottom:.7rem;">@_editError</div>
+                                    }
+                                    <div class="field-row">
+                                        <div class="field">
+                                            <label>Version</label>
+                                            <input type="text" @bind="_editVersion" placeholder="z. B. 23.01" />
+                                        </div>
+                                        <div class="field">
+                                            <label>Installer-Typ</label>
+                                            <select @bind="_editInstallerType">
+                                                <option value="Exe">EXE</option>
+                                                <option value="Msi">MSI (msiexec)</option>
+                                                <option value="Bat">Batch (cmd)</option>
+                                                <option value="PowerShell">PowerShell</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="field-row">
+                                        <div class="field">
+                                            <label>Auszuführende Datei</label>
+                                            <input type="text" @bind="_editCommandFile" placeholder="setup.exe / paket.msi" />
+                                        </div>
+                                        <div class="field">
+                                            <label>Argumente</label>
+                                            <input type="text" @bind="_editArguments" placeholder="/qn /norestart" />
+                                        </div>
+                                    </div>
+                                    <div class="field-row">
+                                        <div class="field">
+                                            <label>Erfolgs-Exitcodes</label>
+                                            <input type="text" @bind="_editSuccessExitCodes" placeholder="0,3010" />
+                                        </div>
+                                        <div class="field">
+                                            <div class="checkbox" style="margin-top:1.6rem;">
+                                                <input type="checkbox" id="editArchive" @bind="_editPayloadIsArchive" />
+                                                <label for="editArchive" style="margin:0;font-weight:normal;">Datei ist ein ZIP-Archiv (vor Ausführung entpacken)</label>
+                                            </div>
+                                        </div>
+                                    </div>
                                     <div class="field-row">
                                         <div class="field">
                                             <label>Deinstallation – Befehl</label>
                                             <input type="text" @bind="_editUninstallCmd" placeholder="z. B. msiexec" />
                                         </div>
                                         <div class="field">
-                                            <label>Argumente</label>
+                                            <label>Deinstallation – Argumente</label>
                                             <input type="text" @bind="_editUninstallArgs" placeholder="/x {ProductCode} /qn" />
                                         </div>
-                                        <div class="field" style="align-self:end;">
-                                            <button class="btn btn-primary btn-sm" @onclick="() => SaveUninstall(v.Id)">Speichern</button>
-                                            <button class="btn btn-sm" @onclick="() => _editVersionId = null">Abbrechen</button>
-                                        </div>
                                     </div>
-                                    <p class="muted" style="font-size:.8rem;margin:.25rem 0 0;">
-                                        Leer lassen = keine Vorgabe. Hinweis: Der Agent meldet pro Client
-                                        meist automatisch den echten Deinstallationsbefehl – diese Vorgabe
-                                        greift nur, wenn kein clientspezifischer String vorliegt.
+                                    <div class="actions" style="margin-top:.6rem;">
+                                        <button class="btn btn-primary btn-sm" @onclick="() => SaveVersion(v.Id)">Speichern</button>
+                                        <button class="btn btn-sm" @onclick="CancelEditVersion">Abbrechen</button>
+                                    </div>
+                                    <p class="muted" style="font-size:.8rem;margin:.5rem 0 0;">
+                                        Die hochgeladene Installationsdatei selbst bleibt unverändert – nur die Metadaten werden aktualisiert.
                                     </p>
                                 </td>
                             </tr>
@@ -539,8 +578,15 @@ else
     private List<PackageVersionEntity> _versions = new();
 
     private int? _editVersionId;
+    private string _editVersion = "";
+    private string _editInstallerType = "Exe";
+    private string _editCommandFile = "";
+    private string _editArguments = "";
+    private string _editSuccessExitCodes = "0,3010";
+    private bool _editPayloadIsArchive;
     private string _editUninstallCmd = "";
     private string _editUninstallArgs = "";
+    private string? _editError;
     private List<AssignmentEntity> _assignments = new();
     private List<ClientEntity> _clients = new();
     private Dictionary<Guid, AssignmentEntity> _clientAssignments = new();
@@ -1062,25 +1108,68 @@ else
             ? "—"
             : $"{v.UninstallCommand} {v.UninstallArguments}".Trim();
 
-    private void BeginEditUninstall(PackageVersionEntity v)
+    private void BeginEditVersion(PackageVersionEntity v)
     {
         _editVersionId = v.Id;
+        _editVersion = v.Version;
+        _editInstallerType = v.InstallerType.ToString();
+        _editCommandFile = v.CommandFileName;
+        _editArguments = v.Arguments;
+        _editSuccessExitCodes = v.SuccessExitCodes;
+        _editPayloadIsArchive = v.PayloadIsArchive;
         _editUninstallCmd = v.UninstallCommand ?? "";
         _editUninstallArgs = v.UninstallArguments ?? "";
+        _editError = null;
     }
 
-    private async Task SaveUninstall(int versionId)
+    private void CancelEditVersion()
+    {
+        _editVersionId = null;
+        _editError = null;
+    }
+
+    private async Task SaveVersion(int versionId)
     {
         if (!_canEdit) return;
-        await using var db = await DbFactory.CreateDbContextAsync();
-        var v = await db.PackageVersions.FirstOrDefaultAsync(x => x.Id == versionId && x.PackageId == Id);
-        if (v is not null)
+        _editError = null;
+
+        string version = _editVersion.Trim();
+        if (string.IsNullOrEmpty(version))
         {
-            v.UninstallCommand = string.IsNullOrWhiteSpace(_editUninstallCmd) ? null : _editUninstallCmd.Trim();
-            v.UninstallArguments = string.IsNullOrWhiteSpace(_editUninstallArgs) ? null : _editUninstallArgs.Trim();
-            await db.SaveChangesAsync();
-            await Audit.LogAsync("Deinstallationsbefehl geändert", _package?.Name, $"Version {v.Version}");
+            _editError = "Bitte eine Versionsnummer eingeben.";
+            return;
         }
+        if (string.IsNullOrWhiteSpace(_editCommandFile))
+        {
+            _editError = "Bitte die auszuführende Datei angeben.";
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        // Check version uniqueness (excluding self)
+        if (await db.PackageVersions.AnyAsync(v => v.PackageId == Id && v.Version == version && v.Id != versionId))
+        {
+            _editError = $"Version '{version}' existiert bereits.";
+            return;
+        }
+
+        var v = await db.PackageVersions.FirstOrDefaultAsync(x => x.Id == versionId && x.PackageId == Id);
+        if (v is null) { _editVersionId = null; return; }
+
+        string oldVersion = v.Version;
+        v.Version = version;
+        v.InstallerType = Enum.Parse<InstallerType>(_editInstallerType);
+        v.CommandFileName = _editCommandFile.Trim();
+        v.Arguments = _editArguments?.Trim() ?? "";
+        v.SuccessExitCodes = string.IsNullOrWhiteSpace(_editSuccessExitCodes) ? "0,3010" : _editSuccessExitCodes.Trim();
+        v.PayloadIsArchive = _editPayloadIsArchive;
+        v.UninstallCommand = string.IsNullOrWhiteSpace(_editUninstallCmd) ? null : _editUninstallCmd.Trim();
+        v.UninstallArguments = string.IsNullOrWhiteSpace(_editUninstallArgs) ? null : _editUninstallArgs.Trim();
+
+        await db.SaveChangesAsync();
+        await Audit.LogAsync("Paketversion bearbeitet", _package?.Name, $"Version {oldVersion}" + (oldVersion != version ? $" → {version}" : ""));
+
         _editVersionId = null;
         await LoadAsync();
     }
