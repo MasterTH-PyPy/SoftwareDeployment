@@ -350,6 +350,7 @@ else
                                         <button class="btn btn-sm" @onclick="() => SetCurrent(v.Id)">Aktiv setzen</button>
                                     }
                                     <button class="btn btn-sm" @onclick="() => BeginEditVersion(v)">Bearbeiten</button>
+                                    <button class="btn btn-sm" @onclick="() => ToggleSteps(v)">Steps (@v.Steps.Count)</button>
                                     <button class="btn btn-danger btn-sm" @onclick="() => DeleteVersion(v.Id)">Löschen</button>
                                 }
                             </td>
@@ -416,6 +417,144 @@ else
                                     <p class="muted" style="font-size:.8rem;margin:.5rem 0 0;">
                                         Die hochgeladene Installationsdatei selbst bleibt unverändert – nur die Metadaten werden aktualisiert.
                                     </p>
+                                </td>
+                            </tr>
+                        }
+                        @if (_stepsVersionId == v.Id)
+                        {
+                            <tr>
+                                <td colspan="8">
+                                    <h3 style="margin-top:0;">Gestaffelte Installation – Steps</h3>
+                                    <p class="muted" style="font-size:.85rem;">
+                                        Ohne Steps läuft diese Version wie bisher als eine einzelne Aktion (oben:
+                                        Installer-Typ/Datei/Argumente). Legst du Steps an, führt der Agent stattdessen
+                                        diese Kette in Reihenfolge aus, jeweils innerhalb der (bei einem ZIP-Archiv:
+                                        entpackten) Installationsdatei dieser Version. Schlägt der Exitcode eines Steps
+                                        fehl, bricht das ganze Paket sofort ab. Ist ein Abschluss-Check hinterlegt, wartet
+                                        der Agent damit auf den wirklichen Abschluss (nicht nur den Prozess-Exitcode) –
+                                        läuft die Zeit ab, macht er trotzdem mit dem nächsten Step weiter (Timeout = „wohl ok“).
+                                    </p>
+
+                                    @if (v.Steps.Count == 0)
+                                    {
+                                        <div class="table-empty">Keine Steps – es gilt die Einzelaktion oben.</div>
+                                    }
+                                    else
+                                    {
+                                        <table>
+                                            <thead>
+                                                <tr><th>#</th><th>Name</th><th>Typ</th><th>Datei</th><th>Argumente</th><th>Exitcodes</th><th>Abschluss-Check</th><th></th></tr>
+                                            </thead>
+                                            <tbody>
+                                                @{ var ordered = v.Steps.OrderBy(s => s.StepOrder).ToList(); }
+                                                @for (int i = 0; i < ordered.Count; i++)
+                                                {
+                                                    var s = ordered[i];
+                                                    bool first = i == 0;
+                                                    bool last = i == ordered.Count - 1;
+                                                    <tr>
+                                                        <td class="mono">@s.StepOrder</td>
+                                                        <td><strong>@s.Name</strong></td>
+                                                        <td>@s.InstallerType</td>
+                                                        <td class="mono">@s.CommandFileName</td>
+                                                        <td class="mono">@Short(s.Arguments)</td>
+                                                        <td class="mono">@s.SuccessExitCodes</td>
+                                                        <td class="mono" title="@CheckText(s)">@Short(CheckText(s))</td>
+                                                        <td class="actions">
+                                                            @if (_canEdit)
+                                                            {
+                                                                <button class="btn btn-sm btn-icon" title="Nach oben" disabled="@first" @onclick="() => MoveStep(v.Id, s.Id, -1)">↑</button>
+                                                                <button class="btn btn-sm btn-icon" title="Nach unten" disabled="@last" @onclick="() => MoveStep(v.Id, s.Id, 1)">↓</button>
+                                                                <button class="btn btn-sm" @onclick="() => BeginEditStep(v.Id, s)">Bearbeiten</button>
+                                                                <button class="btn btn-danger btn-sm" @onclick="() => DeleteStep(v.Id, s.Id)">Löschen</button>
+                                                            }
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    }
+
+                                    @if (_canEdit)
+                                    {
+                                        @if (_stepFormOpen)
+                                        {
+                                            <div class="card" style="margin-top:.75rem;">
+                                                <h4 style="margin-top:0;">@(_stepEditId is null ? "Neuer Step" : "Step bearbeiten")</h4>
+                                                @if (_stepError is not null)
+                                                {
+                                                    <div class="alert alert-danger">@_stepError</div>
+                                                }
+                                                <div class="field-row">
+                                                    <div class="field">
+                                                        <label>Name</label>
+                                                        <input type="text" @bind="_stepName" placeholder="z. B. TeamViewer Host installieren" />
+                                                    </div>
+                                                    <div class="field">
+                                                        <label>Installer-Typ</label>
+                                                        <select @bind="_stepInstallerType">
+                                                            <option value="Exe">EXE</option>
+                                                            <option value="Msi">MSI (msiexec)</option>
+                                                            <option value="Bat">Batch (cmd)</option>
+                                                            <option value="PowerShell">PowerShell</option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                                <div class="field-row">
+                                                    <div class="field">
+                                                        <label>Auszuführende Datei</label>
+                                                        <input type="text" @bind="_stepCommandFile" placeholder="z. B. TeamViewer_Host.msi (im Archiv dieser Version)" />
+                                                    </div>
+                                                    <div class="field">
+                                                        <label>Argumente</label>
+                                                        <input type="text" @bind="_stepArguments" placeholder="/qn" />
+                                                    </div>
+                                                    <div class="field">
+                                                        <label>Erfolgs-Exitcodes</label>
+                                                        <input type="text" @bind="_stepSuccessExitCodes" placeholder="0,3010" />
+                                                    </div>
+                                                </div>
+                                                <p class="muted" style="font-size:.8rem;">
+                                                    Abschluss-Check (optional): frei definierbares Kommando/Skript, das erst „fertig“
+                                                    meldet, wenn der Schritt wirklich abgeschlossen ist (nicht nur der Installer-Prozess).
+                                                    Leer lassen = der Step gilt direkt nach dem Erfolgs-Exitcode als fertig.
+                                                </p>
+                                                <div class="field-row">
+                                                    <div class="field">
+                                                        <label>Check – Kommando</label>
+                                                        <input type="text" @bind="_stepCheckCommand" placeholder="z. B. check-assignment.cmd" />
+                                                    </div>
+                                                    <div class="field">
+                                                        <label>Check – Argumente</label>
+                                                        <input type="text" @bind="_stepCheckArguments" />
+                                                    </div>
+                                                    <div class="field">
+                                                        <label>Check – Erfolgs-Exitcodes</label>
+                                                        <input type="text" @bind="_stepCheckSuccessExitCodes" placeholder="0" />
+                                                    </div>
+                                                </div>
+                                                <div class="field-row">
+                                                    <div class="field" style="max-width:220px;">
+                                                        <label>Check-Intervall (Sekunden)</label>
+                                                        <input type="number" min="1" @bind="_stepCheckPollSeconds" />
+                                                    </div>
+                                                    <div class="field" style="max-width:220px;">
+                                                        <label>Timeout (Sekunden)</label>
+                                                        <input type="number" min="1" @bind="_stepTimeoutSeconds" />
+                                                        <span class="muted" style="font-size:.8rem;">Läuft die Zeit ab, macht der Agent trotzdem weiter.</span>
+                                                    </div>
+                                                </div>
+                                                <div class="actions">
+                                                    <button class="btn btn-primary btn-sm" @onclick="() => SaveStep(v.Id)">Speichern</button>
+                                                    <button class="btn btn-sm" @onclick="CancelStepEdit">Abbrechen</button>
+                                                </div>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <button class="btn btn-sm" style="margin-top:.5rem;" @onclick="() => BeginAddStep(v.Id)">+ Step hinzufügen</button>
+                                        }
+                                    }
                                 </td>
                             </tr>
                         }
@@ -591,6 +730,22 @@ else
     private List<ClientEntity> _clients = new();
     private Dictionary<Guid, AssignmentEntity> _clientAssignments = new();
 
+    // steps (gestaffelte Installation)
+    private int? _stepsVersionId;
+    private bool _stepFormOpen;
+    private int? _stepEditId;
+    private string _stepName = "";
+    private string _stepInstallerType = "Exe";
+    private string _stepCommandFile = "";
+    private string _stepArguments = "";
+    private string _stepSuccessExitCodes = "0,3010";
+    private string _stepCheckCommand = "";
+    private string _stepCheckArguments = "";
+    private string _stepCheckSuccessExitCodes = "0";
+    private int _stepCheckPollSeconds = 5;
+    private int _stepTimeoutSeconds = 60;
+    private string? _stepError;
+
     // execution mode
     private string _executionMode = "OnChange";
     private int _intervalMinutes = 1440;
@@ -681,6 +836,7 @@ else
         _blockingProcesses = _package.BlockingProcesses ?? "";
 
         _versions = await db.PackageVersions
+            .Include(v => v.Steps)
             .Where(v => v.PackageId == Id)
             .OrderByDescending(v => v.CreatedAtUtc)
             .ToListAsync();
@@ -1202,6 +1358,178 @@ else
         }
         await LoadAsync();
     }
+
+    // ---- steps (gestaffelte Installation) -------------------------------
+
+    private void ToggleSteps(PackageVersionEntity v)
+    {
+        if (_stepsVersionId == v.Id) { _stepsVersionId = null; _stepFormOpen = false; return; }
+        _stepsVersionId = v.Id;
+        _stepFormOpen = false;
+        _stepError = null;
+    }
+
+    private void BeginAddStep(int versionId)
+    {
+        _stepsVersionId = versionId;
+        _stepFormOpen = true;
+        _stepEditId = null;
+        _stepName = "";
+        _stepInstallerType = "Exe";
+        _stepCommandFile = "";
+        _stepArguments = "";
+        _stepSuccessExitCodes = "0,3010";
+        _stepCheckCommand = "";
+        _stepCheckArguments = "";
+        _stepCheckSuccessExitCodes = "0";
+        _stepCheckPollSeconds = 5;
+        _stepTimeoutSeconds = 60;
+        _stepError = null;
+    }
+
+    private void BeginEditStep(int versionId, PackageStepEntity s)
+    {
+        _stepsVersionId = versionId;
+        _stepFormOpen = true;
+        _stepEditId = s.Id;
+        _stepName = s.Name;
+        _stepInstallerType = s.InstallerType.ToString();
+        _stepCommandFile = s.CommandFileName;
+        _stepArguments = s.Arguments;
+        _stepSuccessExitCodes = s.SuccessExitCodes;
+        _stepCheckCommand = s.CompletionCheckCommand ?? "";
+        _stepCheckArguments = s.CompletionCheckArguments ?? "";
+        _stepCheckSuccessExitCodes = s.CompletionCheckSuccessExitCodes;
+        _stepCheckPollSeconds = s.CompletionCheckPollIntervalSeconds > 0 ? s.CompletionCheckPollIntervalSeconds : 5;
+        _stepTimeoutSeconds = s.TimeoutSeconds > 0 ? s.TimeoutSeconds : 60;
+        _stepError = null;
+    }
+
+    private void CancelStepEdit()
+    {
+        _stepFormOpen = false;
+        _stepEditId = null;
+        _stepError = null;
+    }
+
+    private async Task SaveStep(int versionId)
+    {
+        if (!_canEdit) return;
+        _stepError = null;
+
+        string name = _stepName.Trim();
+        string commandFile = _stepCommandFile.Trim();
+        if (string.IsNullOrEmpty(name)) { _stepError = "Bitte einen Namen angeben."; return; }
+        if (string.IsNullOrEmpty(commandFile)) { _stepError = "Bitte die auszuführende Datei angeben."; return; }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var version = await db.PackageVersions.FirstOrDefaultAsync(v => v.Id == versionId && v.PackageId == Id);
+        if (version is null) return;
+
+        string successExitCodes = string.IsNullOrWhiteSpace(_stepSuccessExitCodes) ? "0,3010" : _stepSuccessExitCodes.Trim();
+        string checkSuccessExitCodes = string.IsNullOrWhiteSpace(_stepCheckSuccessExitCodes) ? "0" : _stepCheckSuccessExitCodes.Trim();
+        string? checkCommand = string.IsNullOrWhiteSpace(_stepCheckCommand) ? null : _stepCheckCommand.Trim();
+        string? checkArguments = string.IsNullOrWhiteSpace(_stepCheckArguments) ? null : _stepCheckArguments.Trim();
+        int pollSeconds = Math.Max(1, _stepCheckPollSeconds);
+        int timeoutSeconds = Math.Max(1, _stepTimeoutSeconds);
+
+        if (_stepEditId is null)
+        {
+            int nextOrder = (await db.PackageSteps
+                .Where(s => s.PackageVersionId == versionId)
+                .Select(s => (int?)s.StepOrder)
+                .MaxAsync() ?? 0) + 1;
+
+            db.PackageSteps.Add(new PackageStepEntity
+            {
+                PackageVersionId = versionId,
+                StepOrder = nextOrder,
+                Name = name,
+                InstallerType = Enum.Parse<InstallerType>(_stepInstallerType),
+                CommandFileName = commandFile,
+                Arguments = _stepArguments?.Trim() ?? "",
+                SuccessExitCodes = successExitCodes,
+                CompletionCheckCommand = checkCommand,
+                CompletionCheckArguments = checkArguments,
+                CompletionCheckSuccessExitCodes = checkSuccessExitCodes,
+                CompletionCheckPollIntervalSeconds = pollSeconds,
+                TimeoutSeconds = timeoutSeconds,
+            });
+            await db.SaveChangesAsync();
+            await Audit.LogAsync("Step hinzugefügt", _package?.Name, $"Version {version.Version}: {name}");
+        }
+        else
+        {
+            var s = await db.PackageSteps.FirstOrDefaultAsync(x => x.Id == _stepEditId && x.PackageVersionId == versionId);
+            if (s is null) { _stepFormOpen = false; _stepEditId = null; return; }
+
+            s.Name = name;
+            s.InstallerType = Enum.Parse<InstallerType>(_stepInstallerType);
+            s.CommandFileName = commandFile;
+            s.Arguments = _stepArguments?.Trim() ?? "";
+            s.SuccessExitCodes = successExitCodes;
+            s.CompletionCheckCommand = checkCommand;
+            s.CompletionCheckArguments = checkArguments;
+            s.CompletionCheckSuccessExitCodes = checkSuccessExitCodes;
+            s.CompletionCheckPollIntervalSeconds = pollSeconds;
+            s.TimeoutSeconds = timeoutSeconds;
+            await db.SaveChangesAsync();
+            await Audit.LogAsync("Step bearbeitet", _package?.Name, $"Version {version.Version}: {name}");
+        }
+
+        _stepFormOpen = false;
+        _stepEditId = null;
+        await LoadAsync();
+    }
+
+    private async Task DeleteStep(int versionId, int stepId)
+    {
+        if (!_canEdit) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var s = await db.PackageSteps.FirstOrDefaultAsync(x => x.Id == stepId && x.PackageVersionId == versionId);
+        if (s is null) return;
+        string name = s.Name;
+        db.PackageSteps.Remove(s);
+        await db.SaveChangesAsync();
+        await Audit.LogAsync("Step gelöscht", _package?.Name, name);
+        await LoadAsync();
+    }
+
+    /// <summary>Swaps StepOrder with the neighbouring step (direction -1 = up, +1 =
+    /// down). Three single-property saves through a temporary, unused order value
+    /// so the unique (PackageVersionId, StepOrder) index is never violated in
+    /// between — SQLite checks it immediately per statement, not deferred.</summary>
+    private async Task MoveStep(int versionId, int stepId, int direction)
+    {
+        if (!_canEdit) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        List<PackageStepEntity> steps = await db.PackageSteps
+            .Where(s => s.PackageVersionId == versionId)
+            .OrderBy(s => s.StepOrder)
+            .ToListAsync();
+
+        int idx = steps.FindIndex(s => s.Id == stepId);
+        int otherIdx = idx + direction;
+        if (idx < 0 || otherIdx < 0 || otherIdx >= steps.Count) return;
+
+        PackageStepEntity a = steps[idx];
+        PackageStepEntity b = steps[otherIdx];
+        int orderA = a.StepOrder, orderB = b.StepOrder;
+
+        a.StepOrder = -1; // placeholder, never used otherwise
+        await db.SaveChangesAsync();
+        b.StepOrder = orderA;
+        await db.SaveChangesAsync();
+        a.StepOrder = orderB;
+        await db.SaveChangesAsync();
+
+        await LoadAsync();
+    }
+
+    private static string CheckText(PackageStepEntity s)
+        => string.IsNullOrWhiteSpace(s.CompletionCheckCommand)
+            ? "—"
+            : $"{s.CompletionCheckCommand} (alle {s.CompletionCheckPollIntervalSeconds}s, Timeout {s.TimeoutSeconds}s)";
 
     private async Task DeletePackage()
     {
