@@ -60,9 +60,11 @@ installers/ server/  Inno-Setup + build-server.ps1
    der installierten abweicht.
 4. **Download**: Der Client lädt die Nutzdaten und verifiziert sie per SHA-256.
 5. **Ausführung**: Lokale Ausführung je nach Installer-Typ (EXE/MSI/BAT/PS) mit
-   definierten Erfolgs-Exitcodes (z. B. `0,3010`).
-6. **Report**: Ergebnis (Status/Exitcode/Meldung) geht zurück; der Server führt
-   Protokoll und aktualisiert den Installationsstand je Client.
+   definierten Erfolgs-Exitcodes (z. B. `0,3010`). Besteht ein Paket aus
+   mehreren **Steps** (siehe unten), werden diese nacheinander ausgeführt.
+6. **Report**: Ergebnis (Status/Exitcode/Meldung, bei Steps zusätzlich je
+   Step) geht zurück; der Server führt Protokoll und aktualisiert den
+   Installationsstand je Client.
 
 ### Abhängigkeiten, Wartungsfenster, gestaffelte Verteilung
 
@@ -80,15 +82,68 @@ installers/ server/  Inno-Setup + build-server.ps1
   zuerst nur an Clients der Pilotgruppe, nach Ablauf der Frist an alle. Die
   Pilotphase kann im Web-Interface vorzeitig beendet werden.
 
+### Gestaffelte Installation (Steps innerhalb eines Pakets)
+
+Manche Produkte (z. B. TeamViewer) brauchen mehrere aufeinanderfolgende
+Aktionen innerhalb **eines** Installationsvorgangs auf demselben Client, bei
+denen der nächste Schritt erst sinnvoll ist, wenn der vorherige wirklich
+abgeschlossen ist (Dienst registriert, ID vergeben, Zuweisung durchgelaufen) –
+und das ist über den reinen Exitcode des Installers hinaus oft nicht sofort
+erkennbar. Die paketübergreifenden Abhängigkeiten (`DependsOnPackageIds`)
+lösen das nicht, weil sie über separate Poll-Zyklen laufen; hier geht es um
+eine Schrittkette *innerhalb eines Pakets*, die der Agent in einem Zug
+abarbeitet.
+
+Ein Paket hat dazu wahlweise statt der bisherigen flachen Installationsfelder
+eine geordnete Liste von **Steps** (`PackageSteps`):
+
+| Feld | Bedeutung |
+|---|---|
+| `StepOrder` | Reihenfolge innerhalb der Paketversion |
+| `Name` | Klartext-Label für Web-Interface/Protokoll |
+| `InstallerType`, `InstallerPath`, `Arguments` | wie beim bisherigen Paket |
+| `SuccessExitCodes` | wie beim bisherigen Paket |
+| `CompletionCheckCommand`, `CompletionCheckArguments` | optional: frei definierbares Skript/Kommando, das den tatsächlichen Abschluss des Schritts prüft |
+| `CompletionCheckSuccessExitCodes` | welcher Exitcode des Checks „fertig" bedeutet |
+| `CompletionCheckPollIntervalSeconds` | wie oft der Check wiederholt wird, während gewartet wird |
+| `TimeoutSeconds` | maximale Wartezeit auf den Check |
+
+Ablauf je Step im Agenten:
+
+1. Installer starten, auf Prozessende warten.
+2. Exitcode gegen `SuccessExitCodes` prüfen – schlägt das fehl, ist der Step
+   und damit das ganze Paket sofort `Failed`, es werden keine weiteren Steps
+   ausgeführt.
+3. Ist `CompletionCheckCommand` gesetzt: den Check alle
+   `CompletionCheckPollIntervalSeconds` wiederholen, bis sein Exitcode in
+   `CompletionCheckSuccessExitCodes` liegt oder `TimeoutSeconds` erreicht ist.
+4. Läuft die Zeit ab, ohne dass der Check „fertig" meldet, macht der Agent
+   **trotzdem mit dem nächsten Step weiter** (Timeout gilt als „wahrscheinlich
+   ok") und vermerkt das als Warnung im Step-Ergebnis.
+5. Ist kein `CompletionCheckCommand` gesetzt, ist der Step sofort nach
+   erfolgreichem Installer-Exitcode fertig (Verhalten wie bei einem
+   einfachen, stepfreien Paket).
+6. Nach dem letzten Step: ein Gesamtreport ans Protokoll wie bisher
+   (Status/Exitcode/Meldung je Paket), ergänzt um das Ergebnis je Step.
+
+Die Steps gelten ausschließlich innerhalb eines Pakets; eine Kette über
+mehrere Katalogeinträge hinweg gibt es nicht – dafür bleiben die
+paketübergreifenden Abhängigkeiten zuständig.
+
 ## Datenmodell (SQLite)
 
 - `Clients` — Maschine, Domäne, Status, API-Key-Hash, zuletzt gesehen, Benutzer.
 - `Packages` / `PackageVersions` — Paket + Versionen; genau eine Version je Paket
   ist „aktuell“. Nutzdaten liegen unter GUID-Namen auf der Platte; die DB hält
   nur Metadaten + SHA-256.
+- `PackageSteps` — optionale geordnete Schrittkette je Paketversion
+  (Installer + freier Abschluss-Check + Timeout), siehe „Gestaffelte
+  Installation" oben. Ist für eine Paketversion keine vorhanden, läuft die
+  Installation wie bisher als einzelner Schritt.
 - `Assignments` — Paket ↔ AD-Prinzipal (Computer/Gruppe/Benutzer) **per SID**.
 - `ClientPackageStates` — aktueller Installationsstand je Client/Paket.
-- `InstallLogs` — Historie der Rückmeldungen.
+- `InstallLogs` — Historie der Rückmeldungen (inkl. Step-Ergebnissen, falls
+  vorhanden).
 - `Settings` — Poll-Intervall, Auto-Freigabe, Organisation, Admin-Kennwort-Hash,
   DPAPI-geschützter Enrollment-Key.
 
@@ -182,3 +237,5 @@ vermerkt.
 - mTLS hinter einem Reverse-Proxy (TLS-Terminierung am Proxy) wird nicht
   unterstützt; Agents müssen direkt mit Kestrel sprechen.
 - Client (Dienst + GUI) und Client-Installer folgen als Nächstes.
+- `PackageSteps` (gestaffelte Installation) ist bisher nur spezifiziert, noch
+  nicht im Server-Datenmodell/Agenten umgesetzt.
