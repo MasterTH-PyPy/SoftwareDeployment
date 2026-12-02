@@ -27,3 +27,62 @@ Voraussetzung: Inno Setup 6 (`ISCC.exe`). Das Setup landet in
 Der Client erscheint im Server-Web-Interface unter *Clients* als „Freigabe
 offen". Nach der Freigabe beginnt der Dienst beim nächsten Poll mit der
 Installation zugewiesener Pakete. Status/Protokoll zeigt die Agent-GUI.
+
+## Massenrollout (unbeaufsichtigt)
+
+Für die Verteilung auf alle PCs lässt sich das Setup ohne Benutzerinteraktion
+ausführen. Server-URL und Enrollment-Key werden als Parameter übergeben:
+
+```bat
+SoftwareDeployment-Agent-Setup-0.1.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART ^
+  /SERVER="https://deploy.example.local" /KEY="ABCD-1234-..."
+```
+
+Die Werte werden **DPAPI-verschlüsselt** als *ausstehende Registrierung*
+gespeichert. Ist der Server zum Installationszeitpunkt nicht erreichbar (Rollout
+beim Booten, noch kein Netzwerk), bricht die Installation **nicht** ab – der
+Dienst holt die Registrierung bei jedem Poll automatisch nach, bis sie gelingt.
+Fehlt `/SERVER=` oder `/KEY=` bzw. ist die URL kein `https://`, schlägt das Setup
+bewusst fehl (kein Agent, der sich nie registrieren kann).
+
+Ein attended Setup mit `/SERVER=` und `/KEY=` überspringt die Eingabeseite
+automatisch; ohne Parameter wird wie bisher interaktiv gefragt.
+
+### Variante A: GPO-Computerstartskript (empfohlen)
+
+1. Setup und `Deploy-Agent.ps1` auf eine Freigabe legen, die
+   **Domänencomputer** lesen dürfen (z. B. `\\srv\deploy$`).
+2. GPO auf die Ziel-OU verknüpfen → *Computerkonfiguration → Richtlinien →
+   Windows-Einstellungen → Skripts → Start* → PowerShell-Skript hinzufügen.
+3. Skriptparameter:
+
+   ```
+   -ExecutionPolicy Bypass -File \\srv\deploy$\Deploy-Agent.ps1
+     -SetupPath "\\srv\deploy$\SoftwareDeployment-Agent-Setup-0.1.0.exe"
+     -ServerUrl "https://deploy.example.local"
+     -EnrollmentKey "ABCD-1234-..."
+   ```
+
+Das Skript läuft im **SYSTEM**-Kontext, ist idempotent (überspringt vorhandene
+Installationen; `-Force` erzwingt) und protokolliert nach
+`%ProgramData%\SoftwareDeployment\agent-rollout.log`.
+
+### Variante B: Anmeldeskript / bestehendes GPO-Logon-Skript
+
+Derselbe Aufruf von `Deploy-Agent.ps1` funktioniert im Benutzeranmeldeskript.
+Da der Agent als Dienst (LocalSystem) läuft, ist für die Installation jedoch der
+Computer-Startskript-Weg (Variante A, SYSTEM-Rechte) zuverlässiger als der
+Benutzerkontext.
+
+### Variante C: Softwareverteilung per MSI/Intune
+
+Inno-Setups sind EXE-Installer. Für Verteilwege, die zwingend ein MSI benötigen,
+lässt sich das EXE mit den obigen Silent-Parametern in ein Wrapper-Paket
+(z. B. Win32-App/`.intunewin` oder MSI-Wrapper) einbetten. Erkennungsregel:
+vorhandener Dienst `SoftwareDeploymentAgent` bzw. Uninstall-Registry-Eintrag.
+
+### Deinstallation (silent)
+
+```bat
+"%ProgramFiles%\SoftwareDeployment\Agent\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+```

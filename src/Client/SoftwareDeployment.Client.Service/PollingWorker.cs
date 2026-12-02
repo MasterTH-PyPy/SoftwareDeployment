@@ -136,12 +136,38 @@ public sealed class PollingWorker : BackgroundService
     {
         _lastPollStartUtc = DateTime.UtcNow;
         AgentConfig cfg = AgentConfigStore.Load();
+
+        // Unattended enrollment: if the installer stored a server URL + enrollment key
+        // but registration never completed (server unreachable at install time, no
+        // network at boot), finish it here. Retried on every poll until it succeeds.
+        if (!cfg.IsRegistered && cfg.HasPendingEnrollment)
+        {
+            string? pendingKey = AgentConfigStore.GetPendingKey(cfg);
+            if (!string.IsNullOrEmpty(pendingKey))
+            {
+                AgentLog.Info("Ausstehende Registrierung wird nachgeholt ...");
+                (bool ok, string? error) = await AgentEnrollment.TryRegisterAsync(cfg.ServerBaseUrl, pendingKey);
+                if (ok)
+                {
+                    AgentLog.Info("Registrierung erfolgreich nachgeholt.");
+                    cfg = AgentConfigStore.Load();
+                }
+                else
+                {
+                    AgentLog.Warn("Registrierung noch nicht moeglich: " + error);
+                }
+            }
+        }
+
         if (!cfg.IsRegistered)
         {
-            AgentLog.Warn("Nicht registriert – in der Agent-GUI Server-URL und Enrollment-Key eingeben.");
+            bool pending = cfg.HasPendingEnrollment;
+            AgentLog.Warn(pending
+                ? "Noch nicht registriert – warte auf Erreichbarkeit des Servers, Registrierung wird automatisch nachgeholt."
+                : "Nicht registriert – in der Agent-GUI Server-URL und Enrollment-Key eingeben.");
             AgentState notReg = AgentStateStore.Load();
             notReg.Status = ClientApprovalStatus.Pending;
-            notReg.LastError = "Nicht registriert.";
+            notReg.LastError = pending ? "Registrierung ausstehend (Server nicht erreichbar)." : "Nicht registriert.";
             notReg.LastPollUtc = DateTime.UtcNow;
             AgentStateStore.Save(notReg);
             return DeploymentConstants.DefaultPollIntervalSeconds;
