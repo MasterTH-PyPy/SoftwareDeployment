@@ -135,6 +135,65 @@ public sealed class PackageVersionEntity
     public DateTime? CurrentSinceUtc { get; set; }
 
     public DateTime CreatedAtUtc { get; set; }
+
+    /// <summary>
+    /// Staggered installation: when non-empty, the agent runs these steps in
+    /// order instead of the flat InstallerType/CommandFileName/Arguments/
+    /// SuccessExitCodes above (which are then ignored). Ordered by StepOrder.
+    /// </summary>
+    public ICollection<PackageStepEntity> Steps { get; set; } = new List<PackageStepEntity>();
+}
+
+/// <summary>
+/// One step of a package version's staggered installation. See
+/// docs/architecture.md, "Gestaffelte Installation (Steps innerhalb eines
+/// Pakets)", for the full rationale and the agent-side algorithm.
+/// </summary>
+public sealed class PackageStepEntity
+{
+    public int Id { get; set; }
+    public int PackageVersionId { get; set; }
+    public PackageVersionEntity PackageVersion { get; set; } = null!;
+
+    /// <summary>Order within the package version; unique together with PackageVersionId.</summary>
+    public int StepOrder { get; set; }
+
+    /// <summary>Label for logs/UI, e.g. "TeamViewer Host installieren".</summary>
+    public string Name { get; set; } = string.Empty;
+
+    public InstallerType InstallerType { get; set; }
+
+    /// <summary>File inside the extracted payload to execute for this step.</summary>
+    public string CommandFileName { get; set; } = string.Empty;
+
+    public string Arguments { get; set; } = string.Empty;
+
+    /// <summary>Exit codes of CommandFileName that count as this step having run
+    /// successfully (comma separated, default "0,3010").</summary>
+    public string SuccessExitCodes { get; set; } = "0,3010";
+
+    /// <summary>
+    /// Optional freely defined command/script that confirms the step is truly
+    /// done (not just that the installer process exited), e.g. polling for a
+    /// service, a registry value or a generated device id. Null/empty = no
+    /// additional check.
+    /// </summary>
+    public string? CompletionCheckCommand { get; set; }
+
+    public string? CompletionCheckArguments { get; set; }
+
+    /// <summary>Exit codes of the completion check that mean "done" (default "0").</summary>
+    public string CompletionCheckSuccessExitCodes { get; set; } = "0";
+
+    /// <summary>How often the completion check is re-run while waiting (seconds).</summary>
+    public int CompletionCheckPollIntervalSeconds { get; set; } = 5;
+
+    /// <summary>
+    /// Maximum time to wait for the completion check to succeed (seconds). If it
+    /// never does, the agent proceeds to the next step anyway (timeout counts as
+    /// "probably fine").
+    /// </summary>
+    public int TimeoutSeconds { get; set; } = 60;
 }
 
 /// <summary>Links a package to an AD principal (computer / group / user) by SID.</summary>
