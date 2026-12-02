@@ -237,5 +237,9 @@ vermerkt.
 - mTLS hinter einem Reverse-Proxy (TLS-Terminierung am Proxy) wird nicht
   unterstützt; Agents müssen direkt mit Kestrel sprechen.
 - Client (Dienst + GUI) und Client-Installer folgen als Nächstes.
-- `PackageSteps` (gestaffelte Installation) ist bisher nur spezifiziert, noch
-  nicht im Server-Datenmodell/Agenten umgesetzt.
+- `PackageSteps` (gestaffelte Installation) ist im Datenmodell (EF-Core-Entität,
+  `SchemaUpgrader` für bestehende DBs) und im Server-API-Vertrag
+  (`DeploymentTaskDto.Steps`, von `DeploymentService` befüllt) umgesetzt. Es
+  fehlen noch: die Ausführung der Steps im Client-Agenten (`InstallRunner`
+  kennt bisher nur die flache Einzelaktion) und die Web-Oberfläche zum Anlegen/
+  Bearbeiten von Steps je Paketversion.

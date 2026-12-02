@@ -18,6 +18,7 @@ public sealed class DeploymentDbContext(DbContextOptions<DeploymentDbContext> op
     public DbSet<UserGroupEntity> UserGroups => Set<UserGroupEntity>();
     public DbSet<ClientSidEntity> ClientSids => Set<ClientSidEntity>();
     public DbSet<SettingsEntity> Settings => Set<SettingsEntity>();
+    public DbSet<PackageStepEntity> PackageSteps => Set<PackageStepEntity>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -131,6 +132,20 @@ public sealed class DeploymentDbContext(DbContextOptions<DeploymentDbContext> op
             e.HasKey(x => x.Id);
             // Single fixed row (Id = 1); do not treat as auto-increment.
             e.Property(x => x.Id).ValueGeneratedNever();
+        });
+
+        b.Entity<PackageStepEntity>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasOne(x => x.PackageVersion)
+                .WithMany(v => v.Steps)
+                .HasForeignKey(x => x.PackageVersionId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.PackageVersionId, x.StepOrder }).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(256);
+            e.Property(x => x.CommandFileName).HasMaxLength(512);
+            e.Property(x => x.SuccessExitCodes).HasMaxLength(128);
+            e.Property(x => x.CompletionCheckSuccessExitCodes).HasMaxLength(128);
         });
     }
 }

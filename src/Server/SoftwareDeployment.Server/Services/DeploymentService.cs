@@ -128,6 +128,7 @@ public sealed class DeploymentService(
 
         List<PackageVersionEntity> current = await db.PackageVersions
             .Include(v => v.Package)
+            .Include(v => v.Steps)
             .Where(v => v.IsCurrent
                         && v.Package.IsEnabled
                         && candidateList.Contains(v.PackageId))
@@ -158,6 +159,7 @@ public sealed class DeploymentService(
             if (currentById.TryGetValue(packageId, out PackageVersionEntity? cached)) return cached;
             PackageVersionEntity? v = await db.PackageVersions
                 .Include(x => x.Package)
+                .Include(x => x.Steps)
                 .FirstOrDefaultAsync(x => x.PackageId == packageId && x.IsCurrent && x.Package.IsEnabled, ct);
             currentById[packageId] = v;
             return v;
@@ -311,6 +313,23 @@ public sealed class DeploymentService(
         PayloadIsArchive = v.PayloadIsArchive,
         BlockingProcesses = v.Package.BlockingProcesses,
         Force = force,
+        Steps = v.Steps
+            .OrderBy(s => s.StepOrder)
+            .Select(s => new DeploymentStepDto
+            {
+                StepOrder = s.StepOrder,
+                Name = s.Name,
+                InstallerType = s.InstallerType,
+                CommandFileName = s.CommandFileName,
+                Arguments = s.Arguments,
+                SuccessExitCodes = s.SuccessExitCodes,
+                CompletionCheckCommand = s.CompletionCheckCommand,
+                CompletionCheckArguments = s.CompletionCheckArguments,
+                CompletionCheckSuccessExitCodes = s.CompletionCheckSuccessExitCodes,
+                CompletionCheckPollIntervalSeconds = s.CompletionCheckPollIntervalSeconds,
+                TimeoutSeconds = s.TimeoutSeconds,
+            })
+            .ToList(),
     };
 
     /// <summary>Which of the given pilot groups contain this client (direct

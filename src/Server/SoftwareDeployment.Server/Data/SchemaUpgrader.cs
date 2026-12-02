@@ -143,6 +143,31 @@ public static class SchemaUpgrader
             """
             CREATE INDEX IF NOT EXISTS "IX_ClientSids_Sid" ON "ClientSids" ("Sid")
             """),
+        ("PackageSteps",
+            """
+            CREATE TABLE IF NOT EXISTS "PackageSteps" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_PackageSteps" PRIMARY KEY AUTOINCREMENT,
+                "PackageVersionId" INTEGER NOT NULL,
+                "StepOrder" INTEGER NOT NULL,
+                "Name" TEXT NOT NULL,
+                "InstallerType" INTEGER NOT NULL,
+                "CommandFileName" TEXT NOT NULL,
+                "Arguments" TEXT NOT NULL,
+                "SuccessExitCodes" TEXT NOT NULL,
+                "CompletionCheckCommand" TEXT NULL,
+                "CompletionCheckArguments" TEXT NULL,
+                "CompletionCheckSuccessExitCodes" TEXT NOT NULL,
+                "CompletionCheckPollIntervalSeconds" INTEGER NOT NULL,
+                "TimeoutSeconds" INTEGER NOT NULL,
+                CONSTRAINT "FK_PackageSteps_PackageVersions_PackageVersionId"
+                    FOREIGN KEY ("PackageVersionId") REFERENCES "PackageVersions" ("Id") ON DELETE CASCADE
+            )
+            """),
+        ("PackageStepsUniqueIndex",
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_PackageSteps_PackageVersionId_StepOrder"
+                ON "PackageSteps" ("PackageVersionId", "StepOrder")
+            """),
     };
 
     public static async Task EnsureAsync(DeploymentDbContext db, ILogger logger)
