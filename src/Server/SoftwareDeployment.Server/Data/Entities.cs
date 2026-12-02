@@ -137,6 +137,14 @@ public sealed class PackageVersionEntity
     public DateTime CreatedAtUtc { get; set; }
 
     /// <summary>
+    /// True when <see cref="PayloadFileName"/>/<see cref="PayloadStoredName"/> was
+    /// generated from Batch/PowerShell source typed directly in the web interface
+    /// (instead of an uploaded file), so the UI offers to re-open it as text.
+    /// Only meaningful when <see cref="InstallerType"/> is Bat or PowerShell.
+    /// </summary>
+    public bool PayloadIsInlineScript { get; set; }
+
+    /// <summary>
     /// Staggered installation: when non-empty, the agent runs these steps in
     /// order instead of the flat InstallerType/CommandFileName/Arguments/
     /// SuccessExitCodes above (which are then ignored). Ordered by StepOrder.
@@ -163,10 +171,34 @@ public sealed class PackageStepEntity
 
     public InstallerType InstallerType { get; set; }
 
+    /// <summary>
+    /// Where <see cref="CommandFileName"/> comes from. ArchiveFile (default): a
+    /// path inside the package version's shared payload. OwnPayload: this step
+    /// has its own uploaded file (Payload* below). InlineScript: same as
+    /// OwnPayload, but the file was generated from Batch/PowerShell source typed
+    /// directly in the web interface (<see cref="PayloadFileName"/>/
+    /// <see cref="PayloadStoredName"/> still point at the generated file, so
+    /// serving it to the agent needs no special casing).
+    /// </summary>
+    public StepSourceType SourceType { get; set; } = StepSourceType.ArchiveFile;
+
     /// <summary>File inside the extracted payload to execute for this step.</summary>
     public string CommandFileName { get; set; } = string.Empty;
 
     public string Arguments { get; set; } = string.Empty;
+
+    /// <summary>Original file name of this step's own payload (OwnPayload/InlineScript only).</summary>
+    public string PayloadFileName { get; set; } = string.Empty;
+
+    /// <summary>File name on the server's storage disk (a GUID) for this step's own payload.</summary>
+    public string PayloadStoredName { get; set; } = string.Empty;
+
+    public string PayloadSha256 { get; set; } = string.Empty;
+    public long PayloadSize { get; set; }
+
+    /// <summary>True if this step's own payload is a ZIP that must be extracted
+    /// before running <see cref="CommandFileName"/> (OwnPayload/InlineScript only).</summary>
+    public bool PayloadIsArchive { get; set; }
 
     /// <summary>Exit codes of CommandFileName that count as this step having run
     /// successfully (comma separated, default "0,3010").</summary>

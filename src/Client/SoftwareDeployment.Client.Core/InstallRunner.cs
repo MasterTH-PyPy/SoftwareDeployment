@@ -62,30 +62,51 @@ public sealed class InstallRunner(DeploymentApiClient api)
                     return Fail(result, "SHA-256 stimmt nicht überein – Download beschädigt.");
             }
 
-            string commandPath;
-            if (task.PayloadIsArchive)
-            {
-                string extractDir = Path.Combine(workDir, "extracted");
-                ZipFile.ExtractToDirectory(payloadPath, extractDir, overwriteFiles: true);
-                commandPath = Path.Combine(extractDir, task.CommandFileName);
-                if (!File.Exists(commandPath))
-                    return Fail(result, $"Auszuführende Datei '{task.CommandFileName}' nicht im Archiv gefunden.");
-            }
-            else
-            {
-                commandPath = payloadPath;
-            }
-
             // Snapshot the registry's uninstall entries so we can discover the real
             // uninstall command of whatever this installer registers.
             HashSet<string> uninstallBefore = UninstallDiscovery.Snapshot();
 
-            (int exitCode, string output) = await ExecuteAsync(task, commandPath, ct);
-            result.ExitCode = exitCode;
-            result.Message = Trim(output);
-            result.Status = IsSuccess(task.SuccessExitCodes, exitCode)
-                ? InstallResultStatus.Success
-                : InstallResultStatus.Failed;
+            if (task.Steps.Count > 0)
+            {
+                // Gestaffelte Installation: run the step chain instead of the flat
+                // CommandFileName/Arguments/SuccessExitCodes above, which are
+                // ignored here (docs/architecture.md, "Gestaffelte Installation").
+                string? mainExtractDir = null;
+                if (task.PayloadIsArchive)
+                {
+                    mainExtractDir = Path.Combine(workDir, "extracted");
+                    ZipFile.ExtractToDirectory(payloadPath, mainExtractDir, overwriteFiles: true);
+                }
+
+                (InstallResultStatus status, int? exitCode, string? message) =
+                    await RunStepsAsync(task, workDir, mainExtractDir, ct);
+                result.Status = status;
+                result.ExitCode = exitCode;
+                result.Message = message;
+            }
+            else
+            {
+                string commandPath;
+                if (task.PayloadIsArchive)
+                {
+                    string extractDir = Path.Combine(workDir, "extracted");
+                    ZipFile.ExtractToDirectory(payloadPath, extractDir, overwriteFiles: true);
+                    commandPath = Path.Combine(extractDir, task.CommandFileName);
+                    if (!File.Exists(commandPath))
+                        return Fail(result, $"Auszuführende Datei '{task.CommandFileName}' nicht im Archiv gefunden.");
+                }
+                else
+                {
+                    commandPath = payloadPath;
+                }
+
+                (int exitCode, string output) = await ExecuteAsync(task.InstallerType, commandPath, task.Arguments, ct);
+                result.ExitCode = exitCode;
+                result.Message = Trim(output);
+                result.Status = IsSuccess(task.SuccessExitCodes, exitCode)
+                    ? InstallResultStatus.Success
+                    : InstallResultStatus.Failed;
+            }
 
             if (result.Status == InstallResultStatus.Success)
             {
@@ -99,7 +120,7 @@ public sealed class InstallRunner(DeploymentApiClient api)
             }
 
             AgentLog.Write(result.Status == InstallResultStatus.Success ? "INFO" : "ERROR",
-                $"{task.PackageName} {task.Version}: Exitcode {exitCode} -> {result.Status}");
+                $"{task.PackageName} {task.Version}: Exitcode {result.ExitCode} -> {result.Status}");
 
             // Restart apps we terminated for a forced install, in the user's session.
             if (result.Status == InstallResultStatus.Success && restartPaths.Count > 0)
@@ -221,8 +242,162 @@ public sealed class InstallRunner(DeploymentApiClient api)
         return result;
     }
 
+    /// <summary>
+    /// Runs a package version's staggered installation (docs/architecture.md,
+    /// "Gestaffelte Installation"): steps in order, each either from the shared
+    /// archive already extracted for the whole task, or from its own payload
+    /// downloaded just for that step. A step whose exit code is not in its own
+    /// SuccessExitCodes fails the whole task immediately; otherwise an optional
+    /// completion check is polled until it succeeds or TimeoutSeconds elapses
+    /// (timeout = proceed anyway, noted as a warning).
+    /// </summary>
+    private async Task<(InstallResultStatus Status, int? ExitCode, string? Message)> RunStepsAsync(
+        DeploymentTaskDto task, string workDir, string? mainExtractDir, CancellationToken ct)
+    {
+        var log = new StringBuilder();
+        int? lastExitCode = null;
+
+        foreach (DeploymentStepDto step in task.Steps.OrderBy(s => s.StepOrder))
+        {
+            string commandPath;
+            string stepWorkDir = workDir;
+
+            if (step.SourceType == StepSourceType.ArchiveFile)
+            {
+                string baseDir = mainExtractDir ?? workDir;
+                commandPath = Path.Combine(baseDir, step.CommandFileName);
+                if (!File.Exists(commandPath))
+                {
+                    log.AppendLine($"Step {step.StepOrder} '{step.Name}': Datei '{step.CommandFileName}' nicht im Archiv gefunden.");
+                    return (InstallResultStatus.Failed, lastExitCode, Trim(log.ToString()));
+                }
+            }
+            else
+            {
+                // OwnPayload / InlineScript: this step has its own payload,
+                // downloaded separately (an InlineScript's "payload" is simply
+                // the Batch/PowerShell file the server generated from the typed
+                // source — downloading and running it needs no special casing).
+                stepWorkDir = Path.Combine(workDir, $"step_{step.StepOrder}_{step.Id}");
+                Directory.CreateDirectory(stepWorkDir);
+                string stepPayloadPath = Path.Combine(stepWorkDir, SafeName(step.PayloadFileName, $"step-{step.Id}.bin"));
+
+                try
+                {
+                    await api.DownloadStepAsync(step.Id, stepPayloadPath, ct);
+                }
+                catch (Exception ex)
+                {
+                    log.AppendLine($"Step {step.StepOrder} '{step.Name}': Download fehlgeschlagen – {ex.Message}");
+                    return (InstallResultStatus.Failed, lastExitCode, Trim(log.ToString()));
+                }
+
+                if (!string.IsNullOrEmpty(step.PayloadSha256))
+                {
+                    string actual = await Sha256HexAsync(stepPayloadPath, ct);
+                    if (!actual.Equals(step.PayloadSha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        log.AppendLine($"Step {step.StepOrder} '{step.Name}': SHA-256 stimmt nicht überein – Download beschädigt.");
+                        return (InstallResultStatus.Failed, lastExitCode, Trim(log.ToString()));
+                    }
+                }
+
+                if (step.PayloadIsArchive)
+                {
+                    string stepExtractDir = Path.Combine(stepWorkDir, "extracted");
+                    ZipFile.ExtractToDirectory(stepPayloadPath, stepExtractDir, overwriteFiles: true);
+                    commandPath = Path.Combine(stepExtractDir, step.CommandFileName);
+                    if (!File.Exists(commandPath))
+                    {
+                        log.AppendLine($"Step {step.StepOrder} '{step.Name}': Datei '{step.CommandFileName}' nicht im Step-Archiv gefunden.");
+                        return (InstallResultStatus.Failed, lastExitCode, Trim(log.ToString()));
+                    }
+                }
+                else
+                {
+                    commandPath = stepPayloadPath;
+                }
+            }
+
+            (int exitCode, string output) = await ExecuteAsync(step.InstallerType, commandPath, step.Arguments, ct);
+            lastExitCode = exitCode;
+            bool ok = IsSuccess(step.SuccessExitCodes, exitCode);
+            log.AppendLine($"Step {step.StepOrder} '{step.Name}': Exitcode {exitCode} -> {(ok ? "OK" : "fehlgeschlagen")}");
+            if (!string.IsNullOrWhiteSpace(output)) log.AppendLine(Trim(output));
+
+            if (!ok)
+            {
+                AgentLog.Write("ERROR",
+                    $"{task.PackageName} {task.Version}: Step {step.StepOrder} '{step.Name}' fehlgeschlagen (Exitcode {exitCode}).");
+                return (InstallResultStatus.Failed, exitCode, Trim(log.ToString()));
+            }
+
+            if (!string.IsNullOrWhiteSpace(step.CompletionCheckCommand))
+            {
+                bool confirmed = await WaitForCompletionCheckAsync(step, ct);
+                log.AppendLine(confirmed
+                    ? $"Step {step.StepOrder}: Abschluss-Check bestätigt."
+                    : $"Step {step.StepOrder}: Abschluss-Check – Timeout nach {step.TimeoutSeconds}s, mache trotzdem weiter.");
+            }
+
+            AgentLog.Info($"{task.PackageName} {task.Version}: Step {step.StepOrder} '{step.Name}' abgeschlossen.");
+        }
+
+        return (InstallResultStatus.Success, lastExitCode, Trim(log.ToString()));
+    }
+
+    /// <summary>
+    /// Repeats a step's completion check (a freely defined command/script, run
+    /// through the shell so the admin can point at any .exe/.cmd/.ps1) every
+    /// CompletionCheckPollIntervalSeconds until its exit code is in
+    /// CompletionCheckSuccessExitCodes or TimeoutSeconds elapses.
+    /// </summary>
+    private static async Task<bool> WaitForCompletionCheckAsync(DeploymentStepDto step, CancellationToken ct)
+    {
+        DateTime deadline = DateTime.UtcNow.AddSeconds(Math.Max(1, step.TimeoutSeconds));
+        int pollSeconds = Math.Max(1, step.CompletionCheckPollIntervalSeconds);
+
+        while (true)
+        {
+            int exitCode;
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c \"{step.CompletionCheckCommand} {step.CompletionCheckArguments}\"".TrimEnd(),
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    WorkingDirectory = AgentPaths.WorkDir,
+                };
+                using var process = new Process { StartInfo = psi };
+                process.Start();
+                await process.WaitForExitAsync(ct);
+                exitCode = process.ExitCode;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                exitCode = -1; // check command itself could not run: treat as "not yet"
+            }
+
+            if (IsSuccess(step.CompletionCheckSuccessExitCodes, exitCode))
+                return true;
+
+            if (DateTime.UtcNow >= deadline)
+                return false;
+
+            await Task.Delay(TimeSpan.FromSeconds(pollSeconds), ct);
+        }
+    }
+
     private static async Task<(int exitCode, string output)> ExecuteAsync(
-        DeploymentTaskDto task, string commandPath, CancellationToken ct)
+        InstallerType type, string commandPath, string arguments, CancellationToken ct)
     {
         var psi = new ProcessStartInfo
         {
@@ -233,8 +408,8 @@ public sealed class InstallRunner(DeploymentApiClient api)
             WorkingDirectory = Path.GetDirectoryName(commandPath) ?? AgentPaths.WorkDir,
         };
 
-        string args = task.Arguments ?? string.Empty;
-        switch (task.InstallerType)
+        string args = arguments ?? string.Empty;
+        switch (type)
         {
             case InstallerType.Msi:
                 psi.FileName = "msiexec.exe";

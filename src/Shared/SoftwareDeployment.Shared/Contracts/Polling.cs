@@ -138,6 +138,10 @@ public sealed class DeploymentTaskDto
 /// </summary>
 public sealed class DeploymentStepDto
 {
+    /// <summary>Database id; needed by the agent to build the download URL for
+    /// an OwnPayload/InlineScript step (see <see cref="SourceType"/>).</summary>
+    public int Id { get; set; }
+
     public int StepOrder { get; set; }
 
     /// <summary>Label for logs/UI, e.g. "TeamViewer Host installieren".</summary>
@@ -145,10 +149,35 @@ public sealed class DeploymentStepDto
 
     public InstallerType InstallerType { get; set; }
 
-    /// <summary>File inside the extracted payload to execute for this step.</summary>
+    /// <summary>
+    /// Where the file executed by this step comes from. ArchiveFile (default):
+    /// <see cref="CommandFileName"/> is a path inside the package version's
+    /// shared payload (downloaded once for the whole task). OwnPayload/
+    /// InlineScript: the step has its own payload, downloaded separately via
+    /// <see cref="ApiRoutes.StepPayload"/>; CommandFileName is then only used
+    /// when that own payload is itself an archive (<see cref="PayloadIsArchive"/>).
+    /// </summary>
+    public StepSourceType SourceType { get; set; } = StepSourceType.ArchiveFile;
+
+    /// <summary>File inside the extracted payload to execute for this step
+    /// (ArchiveFile), or inside the step's own extracted archive (OwnPayload/
+    /// InlineScript with PayloadIsArchive). Otherwise unused — the downloaded
+    /// own payload file itself is the command.</summary>
     public string CommandFileName { get; set; } = string.Empty;
 
     public string Arguments { get; set; } = string.Empty;
+
+    /// <summary>Original file name of this step's own payload (OwnPayload/InlineScript).</summary>
+    public string PayloadFileName { get; set; } = string.Empty;
+
+    /// <summary>SHA-256 (hex) of this step's own payload, for download verification.</summary>
+    public string PayloadSha256 { get; set; } = string.Empty;
+
+    public long PayloadSize { get; set; }
+
+    /// <summary>True if this step's own payload is a ZIP that must be extracted
+    /// before running <see cref="CommandFileName"/>.</summary>
+    public bool PayloadIsArchive { get; set; }
 
     /// <summary>Exit codes of CommandFileName that count as this step having run
     /// successfully (comma separated, default "0,3010").</summary>

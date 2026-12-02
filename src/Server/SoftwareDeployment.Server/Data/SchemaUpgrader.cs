@@ -50,6 +50,13 @@ public static class SchemaUpgrader
         ("Clients", "CertificateSubject", "TEXT NULL"),
         ("Clients", "CertificateNotAfterUtc", "TEXT NULL"),
         ("Assignments", "IsExclusion", "INTEGER NOT NULL DEFAULT 0"),
+        ("PackageVersions", "PayloadIsInlineScript", "INTEGER NOT NULL DEFAULT 0"),
+        ("PackageSteps", "SourceType", "INTEGER NOT NULL DEFAULT 0"),
+        ("PackageSteps", "PayloadFileName", "TEXT NOT NULL DEFAULT ''"),
+        ("PackageSteps", "PayloadStoredName", "TEXT NOT NULL DEFAULT ''"),
+        ("PackageSteps", "PayloadSha256", "TEXT NOT NULL DEFAULT ''"),
+        ("PackageSteps", "PayloadSize", "INTEGER NOT NULL DEFAULT 0"),
+        ("PackageSteps", "PayloadIsArchive", "INTEGER NOT NULL DEFAULT 0"),
     };
 
     /// <summary>Tables introduced after the first release; created on existing DBs.
@@ -151,8 +158,14 @@ public static class SchemaUpgrader
                 "StepOrder" INTEGER NOT NULL,
                 "Name" TEXT NOT NULL,
                 "InstallerType" INTEGER NOT NULL,
+                "SourceType" INTEGER NOT NULL DEFAULT 0,
                 "CommandFileName" TEXT NOT NULL,
                 "Arguments" TEXT NOT NULL,
+                "PayloadFileName" TEXT NOT NULL DEFAULT '',
+                "PayloadStoredName" TEXT NOT NULL DEFAULT '',
+                "PayloadSha256" TEXT NOT NULL DEFAULT '',
+                "PayloadSize" INTEGER NOT NULL DEFAULT 0,
+                "PayloadIsArchive" INTEGER NOT NULL DEFAULT 0,
                 "SuccessExitCodes" TEXT NOT NULL,
                 "CompletionCheckCommand" TEXT NULL,
                 "CompletionCheckArguments" TEXT NULL,

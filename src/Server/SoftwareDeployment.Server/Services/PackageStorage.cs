@@ -80,6 +80,31 @@ public sealed class PackageStorage
 
     public void Delete(string storedName) => TryDelete(GetPath(storedName));
 
+    /// <summary>Reads a stored file back as UTF-8 text (for re-opening an inline
+    /// script in the editor).</summary>
+    public async Task<string> ReadTextAsync(string storedName, CancellationToken ct = default)
+        => await File.ReadAllTextAsync(GetPath(storedName), ct);
+
+    /// <summary>Rewrites a stored file's content in place (same GUID name), for
+    /// editing an inline script without creating a new payload entry. Returns
+    /// the new SHA-256 and size.</summary>
+    public async Task<StoredPayload> OverwriteTextAsync(string storedName, string content, CancellationToken ct = default)
+    {
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(content);
+        await File.WriteAllBytesAsync(GetPath(storedName), bytes, ct);
+        byte[] hash = SHA256.HashData(bytes);
+        return new StoredPayload(storedName, Convert.ToHexString(hash).ToLowerInvariant(), bytes.LongLength);
+    }
+
+    /// <summary>Saves inline Batch/PowerShell source typed in the web interface as
+    /// a new stored payload (UTF-8), exactly as if it had been uploaded.</summary>
+    public async Task<StoredPayload> SaveTextAsync(string content, CancellationToken ct = default)
+    {
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(content);
+        using var ms = new MemoryStream(bytes, writable: false);
+        return await SaveAsync(ms, ct);
+    }
+
     private static void TryDelete(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); }

@@ -317,11 +317,17 @@ public sealed class DeploymentService(
             .OrderBy(s => s.StepOrder)
             .Select(s => new DeploymentStepDto
             {
+                Id = s.Id,
                 StepOrder = s.StepOrder,
                 Name = s.Name,
                 InstallerType = s.InstallerType,
+                SourceType = s.SourceType,
                 CommandFileName = s.CommandFileName,
                 Arguments = s.Arguments,
+                PayloadFileName = s.PayloadFileName,
+                PayloadSha256 = s.PayloadSha256,
+                PayloadSize = s.PayloadSize,
+                PayloadIsArchive = s.PayloadIsArchive,
                 SuccessExitCodes = s.SuccessExitCodes,
                 CompletionCheckCommand = s.CompletionCheckCommand,
                 CompletionCheckArguments = s.CompletionCheckArguments,
