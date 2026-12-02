@@ -45,8 +45,8 @@
         }
         <hr />
         <h3>Neue Gruppe</h3>
-        <div class="field"><label>Name</label><input @bind="_newGroupName" /></div>
-        <div class="field"><label>Beschreibung (optional)</label><input @bind="_newGroupDesc" /></div>
+        <div class="field"><label>Name</label><input type="text" @bind="_newGroupName" /></div>
+        <div class="field"><label>Beschreibung (optional)</label><input type="text" @bind="_newGroupDesc" /></div>
         @if (_groupMsg is not null)
         {
             <div class="alert alert-danger">@_groupMsg</div>
@@ -77,8 +77,8 @@
             </div>
 
             <div class="field-row" style="margin-top:.75rem;">
-                <div class="field"><label>Name</label><input @bind="_editName" /></div>
-                <div class="field"><label>Beschreibung</label><input @bind="_editDesc" /></div>
+                <div class="field"><label>Name</label><input type="text" @bind="_editName" /></div>
+                <div class="field"><label>Beschreibung</label><input type="text" @bind="_editDesc" /></div>
                 <div class="field" style="align-self:end;"><button class="btn btn-sm" @onclick="SaveRename">Speichern</button></div>
             </div>
 
@@ -136,7 +136,7 @@
                 {
                     <div class="field">
                         <label>Suche (AD)</label>
-                        <input @bind="_adFilter" @bind:event="oninput" placeholder="Name…" />
+                        <input type="text" @bind="_adFilter" @bind:event="oninput" placeholder="Name…" />
                     </div>
                     <div class="field" style="align-self:end;"><button class="btn btn-sm" @onclick="SearchAd">Suchen</button></div>
                 }
