@@ -32,6 +32,31 @@ public static class ApiRoutes
     /// <summary>GET — download the current agent self-update payload (a .zip of the agent files).</summary>
     public const string AgentUpdate = ApiBase + "/agent/update";
 
+    // ---- Debug-Lauf (see docs/architecture.md) ----
+
+    /// <summary>GET — every package and its versions, for the agent GUI's debug-run picker.</summary>
+    public const string DebugCatalog = ApiBase + "/packages/debug-catalog";
+
+    /// <summary>GET — the deployment task for one specific package version, bypassing
+    /// IsEnabled/assignment/window/rollout. Placeholder: {packageId}; query: version.</summary>
+    public const string DebugTaskTemplate = ApiBase + "/packages/{packageId}/debug-task";
+
+    public static string DebugTask(int packageId, string version)
+        => $"{ApiBase}/packages/{packageId}/debug-task?version={Uri.EscapeDataString(version)}";
+
+    /// <summary>GET — download a package payload for a debug run (no assignment check).
+    /// Placeholders: {packageId}/{version}.</summary>
+    public const string DebugPayloadTemplate = ApiBase + "/packages/{packageId}/versions/{version}/debug-payload";
+
+    public static string DebugPayload(int packageId, string version)
+        => $"{ApiBase}/packages/{packageId}/versions/{Uri.EscapeDataString(version)}/debug-payload";
+
+    /// <summary>GET — download a step's own payload for a debug run (no assignment check).
+    /// Placeholder: {stepId}.</summary>
+    public const string DebugStepPayloadTemplate = ApiBase + "/steps/{stepId}/debug-payload";
+
+    public static string DebugStepPayload(int stepId) => $"{ApiBase}/steps/{stepId}/debug-payload";
+
     /// <summary>Header carrying the per-client api key on every authenticated call.</summary>
     public const string ClientIdHeader = "X-Client-Id";
     public const string ApiKeyHeader = "X-Api-Key";

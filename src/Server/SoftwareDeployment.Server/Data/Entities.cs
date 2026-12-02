@@ -301,6 +301,14 @@ public sealed class InstallLogEntity
     /// <summary>The command that was executed (installer type + file + arguments).</summary>
     public string? Command { get; set; }
 
+    /// <summary>
+    /// True for a "Debug-Lauf" (see docs/architecture.md): an admin-triggered
+    /// test run of a package version directly on one client, outside the
+    /// normal rollout. Logged here for traceability, but never reflected in
+    /// ClientPackageStates.
+    /// </summary>
+    public bool IsDebugRun { get; set; }
+
     public DateTime StartedAtUtc { get; set; }
     public DateTime FinishedAtUtc { get; set; }
     public DateTime ReportedAtUtc { get; set; }

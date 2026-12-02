@@ -1,3 +1,4 @@
+using System.Security.Principal;
 using System.Text;
 using SoftwareDeployment.Client.Core;
 using SoftwareDeployment.Shared;
@@ -276,6 +277,195 @@ public partial class MainForm : Form
         return cfg.IsRegistered
             ? $"Aktuell registriert bei {cfg.ServerBaseUrl}\r\nClient-ID: {cfg.ClientId}"
             : "Noch nicht registriert.";
+    }
+
+    // ---- Debug-Lauf (see docs/architecture.md) ----------------------------
+    // Lets an admin standing at the client run ANY package version directly,
+    // bypassing IsEnabled ("Rollout deaktiviert")/assignment/window/rollout —
+    // typically to test a disabled package on this one machine before turning
+    // it back on for everyone. Requires local Administrator rights, same bar
+    // as "Jetzt ausführen" above; a test run never touches the installed
+    // package list on the Status/Pakete tabs.
+
+    private DebugCatalogResponse? _debugCatalog;
+
+    private async void BtnDebugRefresh_Click(object? sender, EventArgs e)
+    {
+        if (!IsElevated())
+        {
+            SetDebugResult("Debug-Lauf benötigt Administratorrechte (GUI als Administrator starten).", true);
+            return;
+        }
+
+        AgentConfig cfg = AgentConfigStore.Load();
+        if (!cfg.IsRegistered)
+        {
+            SetDebugResult("Nicht registriert – zuerst im Tab „Konfiguration\" registrieren.", true);
+            return;
+        }
+
+        btnDebugRefresh.Enabled = false;
+        SetDebugResult("Katalog wird geladen …", false);
+        try
+        {
+            string apiKey = AgentConfigStore.GetApiKey(cfg)!;
+            using var api = new DeploymentApiClient(cfg.ServerBaseUrl, cfg.ClientId, apiKey);
+            _debugCatalog = await api.GetDebugCatalogAsync();
+
+            cboDebugPackage.Items.Clear();
+            cboDebugVersion.Items.Clear();
+            foreach (DebugPackageDto p in _debugCatalog.Packages)
+                cboDebugPackage.Items.Add(new DebugPackageItem(p));
+            if (cboDebugPackage.Items.Count > 0)
+                cboDebugPackage.SelectedIndex = 0;
+
+            SetDebugResult($"{_debugCatalog.Packages.Count} Paket(e) geladen.", false);
+        }
+        catch (Exception ex)
+        {
+            SetDebugResult("Katalog konnte nicht geladen werden: " + ex.Message, true);
+        }
+        finally
+        {
+            btnDebugRefresh.Enabled = true;
+        }
+    }
+
+    private void CboDebugPackage_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        cboDebugVersion.Items.Clear();
+        if (cboDebugPackage.SelectedItem is DebugPackageItem item)
+        {
+            foreach (DebugVersionDto v in item.Package.Versions)
+                cboDebugVersion.Items.Add(new DebugVersionItem(v));
+            if (cboDebugVersion.Items.Count > 0)
+                cboDebugVersion.SelectedIndex = 0;
+        }
+    }
+
+    private async void BtnDebugRun_Click(object? sender, EventArgs e)
+    {
+        if (!IsElevated())
+        {
+            SetDebugResult("Debug-Lauf benötigt Administratorrechte (GUI als Administrator starten).", true);
+            return;
+        }
+        if (cboDebugPackage.SelectedItem is not DebugPackageItem pkgItem
+            || cboDebugVersion.SelectedItem is not DebugVersionItem verItem)
+        {
+            SetDebugResult("Bitte zuerst den Katalog laden und Paket + Version wählen.", true);
+            return;
+        }
+
+        AgentConfig cfg = AgentConfigStore.Load();
+        if (!cfg.IsRegistered)
+        {
+            SetDebugResult("Nicht registriert.", true);
+            return;
+        }
+
+        btnDebugRun.Enabled = false;
+        btnDebugRefresh.Enabled = false;
+        lvDebugSteps.Items.Clear();
+        SetDebugResult($"Debug-Lauf von „{pkgItem.Package.PackageName}\" {verItem.Version.Version} gestartet …", false);
+        AgentLog.Info($"Debug-Lauf gestartet: {pkgItem.Package.PackageName} {verItem.Version.Version}.");
+
+        try
+        {
+            string apiKey = AgentConfigStore.GetApiKey(cfg)!;
+            using var api = new DeploymentApiClient(cfg.ServerBaseUrl, cfg.ClientId, apiKey);
+
+            DeploymentTaskDto task = await api.GetDebugTaskAsync(pkgItem.Package.PackageId, verItem.Version.Version);
+            var runner = new InstallRunner(api);
+
+            // RunAsync resumes on this (UI) thread's synchronization context after
+            // every await, so AppendDebugStep can touch the ListView directly.
+            InstallResultDto result = await runner.RunAsync(task, CancellationToken.None, AppendDebugStep);
+
+            bool ok = result.Status == InstallResultStatus.Success;
+            SetDebugResult(
+                $"Ergebnis: {StatusText(result.Status)} (Exitcode {result.ExitCode?.ToString() ?? "—"}) – {DateTime.Now:HH:mm:ss}",
+                !ok);
+
+            // Logged on the server as a "Debug-Lauf" for traceability; never
+            // touches this client's recorded package state (see Reporting.cs).
+            try
+            {
+                await api.ReportAsync(new InstallReportRequest { Results = new List<InstallResultDto> { result } });
+            }
+            catch (Exception ex)
+            {
+                AgentLog.Warn("Debug-Lauf-Meldung an Server fehlgeschlagen: " + ex.Message);
+            }
+        }
+        catch (Exception ex)
+        {
+            SetDebugResult("Debug-Lauf fehlgeschlagen: " + ex.Message, true);
+            AgentLog.Error("Debug-Lauf fehlgeschlagen: " + ex.Message);
+        }
+        finally
+        {
+            btnDebugRun.Enabled = true;
+            btnDebugRefresh.Enabled = true;
+        }
+    }
+
+    /// <summary>Appends or updates (if this step already has a row) one live
+    /// progress event in the step list, so the admin sees per-step what the
+    /// agent is doing right now instead of only the final aggregate result.</summary>
+    private void AppendDebugStep(DebugStepProgress p)
+    {
+        var item = new ListViewItem($"{p.StepIndex}/{p.StepCount} {p.StepName}") { Tag = p.StepIndex };
+        item.SubItems.Add(p.Phase);
+        item.SubItems.Add(p.ExitCode?.ToString() ?? "—");
+        item.SubItems.Add(p.Message ?? "");
+        item.SubItems.Add(p.AtUtc.ToLocalTime().ToString("HH:mm:ss"));
+        item.ForeColor = p.Phase switch
+        {
+            "OK" => Color.FromArgb(22, 128, 60),
+            "Fehlgeschlagen" => Color.FromArgb(185, 28, 28),
+            "Timeout – weiter" => Color.FromArgb(180, 83, 9),
+            _ => Color.Black,
+        };
+
+        ListViewItem? existing = lvDebugSteps.Items.Cast<ListViewItem>()
+            .FirstOrDefault(li => li.Tag is int idx && idx == p.StepIndex);
+        if (existing is not null)
+        {
+            int pos = existing.Index;
+            lvDebugSteps.Items.RemoveAt(pos);
+            lvDebugSteps.Items.Insert(pos, item);
+        }
+        else
+        {
+            lvDebugSteps.Items.Add(item);
+        }
+        item.EnsureVisible();
+    }
+
+    private void SetDebugResult(string message, bool error)
+    {
+        lblDebugResult.ForeColor = error ? Color.FromArgb(185, 28, 28) : Color.FromArgb(22, 128, 60);
+        lblDebugResult.Text = message;
+    }
+
+    private static bool IsElevated()
+    {
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        var principal = new WindowsPrincipal(identity);
+        return principal.IsInRole(WindowsBuiltInRole.Administrator);
+    }
+
+    private sealed record DebugPackageItem(DebugPackageDto Package)
+    {
+        public override string ToString()
+            => Package.PackageName + (Package.IsEnabled ? "" : " (Rollout deaktiviert)");
+    }
+
+    private sealed record DebugVersionItem(DebugVersionDto Version)
+    {
+        public override string ToString()
+            => Version.Version + (Version.IsCurrent ? " (aktuell)" : "");
     }
 
     // ---- helpers ---------------------------------------------------------

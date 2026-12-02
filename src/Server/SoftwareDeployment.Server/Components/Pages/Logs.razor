@@ -14,7 +14,7 @@
     {
         <table>
             <thead>
-                <tr><th>Zeitpunkt</th><th>Client</th><th>Paket</th><th>Version</th><th>Status</th><th>Exitcode</th><th>Meldung</th></tr>
+                <tr><th>Zeitpunkt</th><th>Client</th><th>Art</th><th>Paket</th><th>Version</th><th>Status</th><th>Exitcode</th><th>Meldung</th></tr>
             </thead>
             <tbody>
                 @foreach (var l in _rows)
@@ -30,6 +30,9 @@
                             {
                                 @l.Machine
                             }
+                        </td>
+                        <td>
+                            @StatusBadge.RenderDebugRun(l.IsDebugRun)
                         </td>
                         <td>@l.PackageName</td>
                         <td class="mono">@l.Version</td>
@@ -49,7 +52,7 @@
     private List<Row> _rows = new();
 
     private sealed record Row(DateTime ReportedAtUtc, Guid ClientId, bool ClientKnown, string Machine, string PackageName,
-                              string Version, InstallResultStatus Status, int? ExitCode, string? Message);
+                              string Version, InstallResultStatus Status, int? ExitCode, string? Message, bool IsDebugRun);
 
     protected override async Task OnInitializedAsync()
     {
@@ -90,7 +93,7 @@
                 l.ClientId,
                 names.ContainsKey(l.ClientId),
                 names.GetValueOrDefault(l.ClientId, "?"),
-                l.PackageName, l.Version, l.Status, l.ExitCode, l.Message))
+                l.PackageName, l.Version, l.Status, l.ExitCode, l.Message, l.IsDebugRun))
             .ToList();
     }
 

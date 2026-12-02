@@ -23,6 +23,13 @@ public static class ClientApiEndpoints
         group.MapGet("/packages/{packageId:int}/versions/{version}/payload", DownloadAsync);
         group.MapGet("/steps/{stepId:int}/payload", DownloadStepAsync);
         group.MapGet("/agent/update", AgentUpdateAsync);
+
+        // Debug-Lauf (see docs/architecture.md): bypasses IsEnabled/assignment/
+        // window/rollout entirely, for an admin testing directly on a client.
+        group.MapGet("/packages/debug-catalog", DebugCatalogAsync);
+        group.MapGet("/packages/{packageId:int}/debug-task", DebugTaskAsync);
+        group.MapGet("/packages/{packageId:int}/versions/{version}/debug-payload", DownloadDebugAsync);
+        group.MapGet("/steps/{stepId:int}/debug-payload", DownloadStepDebugAsync);
     }
 
     private static async Task<IResult> AgentUpdateAsync(
@@ -216,6 +223,36 @@ public static class ClientApiEndpoints
         {
             if (!packageNames.TryGetValue(r.PackageId, out string? packageName))
                 continue; // unknown package: ignore
+
+            if (r.IsDebugRun)
+            {
+                // Debug-Lauf (admin-triggered test run directly on the client,
+                // see docs/architecture.md): logged for traceability, but never
+                // touches ClientPackageStates — a test run is not a real rollout
+                // and must not look like one on the client's overview, and it
+                // needs no assignment ("not this client's business" below does
+                // not apply to it).
+                string? debugMessage = r.Message is { Length: > MaxMessageLength }
+                    ? r.Message[..MaxMessageLength]
+                    : r.Message;
+
+                db.InstallLogs.Add(new InstallLogEntity
+                {
+                    ClientId = client.Id,
+                    PackageId = r.PackageId,
+                    PackageName = packageName,
+                    Version = r.Version,
+                    Status = r.Status,
+                    ExitCode = r.ExitCode,
+                    Message = debugMessage,
+                    IsDebugRun = true,
+                    StartedAtUtc = r.StartedAtUtc.UtcDateTime,
+                    FinishedAtUtc = r.FinishedAtUtc.UtcDateTime,
+                    ReportedAtUtc = now,
+                });
+                continue;
+            }
+
             states.TryGetValue(r.PackageId, out ClientPackageStateEntity? state);
             if (state is null && !assigned.Contains(r.PackageId))
                 continue; // not this client's business
@@ -426,6 +463,103 @@ public static class ClientApiEndpoints
         HashSet<int> allowed = await AllowedPackageIdsAsync(db, client, sids.ToList(), ct);
         if (!allowed.Contains(packageId))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        Stream stream = storage.OpenRead(step.PayloadStoredName);
+        string fileName = string.IsNullOrWhiteSpace(step.PayloadFileName)
+            ? $"step-{stepId}.bin"
+            : step.PayloadFileName;
+
+        return Results.File(stream, "application/octet-stream", fileName, enableRangeProcessing: true);
+    }
+
+    // ---- Debug-Lauf (see docs/architecture.md) ----------------------------
+
+    private static async Task<IResult> DebugCatalogAsync(
+        HttpContext http, DeploymentDbContext db, DeploymentService deployment, CancellationToken ct)
+    {
+        (ClientEntity? client, IResult? failure) = await AuthenticateAsync(http, db, ct);
+        if (failure is not null) return failure;
+        if (client!.Status != ClientApprovalStatus.Approved)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        List<DebugPackageDto> packages = await deployment.GetDebugCatalogAsync(ct);
+        return Results.Ok(new DebugCatalogResponse { Packages = packages });
+    }
+
+    /// <summary>Returns the deployment task for one package version, ignoring
+    /// IsEnabled/assignment/window/rollout — see <see cref="DeploymentService.BuildDebugTaskAsync"/>.</summary>
+    private static async Task<IResult> DebugTaskAsync(
+        int packageId,
+        string? version,
+        HttpContext http,
+        DeploymentDbContext db,
+        DeploymentService deployment,
+        AuditService audit,
+        CancellationToken ct)
+    {
+        (ClientEntity? client, IResult? failure) = await AuthenticateAsync(http, db, ct);
+        if (failure is not null) return failure;
+        if (client!.Status != ClientApprovalStatus.Approved)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (string.IsNullOrWhiteSpace(version))
+            return Results.BadRequest("version ist erforderlich.");
+
+        DeploymentTaskDto? task = await deployment.BuildDebugTaskAsync(packageId, version, ct);
+        if (task is null) return Results.NotFound();
+
+        await audit.LogAsync("Debug-Lauf angefordert", $"{client.Domain}\\{client.MachineName}",
+            $"{task.PackageName} {task.Version}", "System");
+
+        return Results.Ok(task);
+    }
+
+    /// <summary>Same payload as <see cref="DownloadAsync"/> but without the
+    /// assignment check — deliberate for a Debug-Lauf: an approved, locally
+    /// elevated client may test ANY package version directly, including ones
+    /// not assigned to it or currently disabled ("Rollout deaktiviert").</summary>
+    private static async Task<IResult> DownloadDebugAsync(
+        int packageId,
+        string version,
+        HttpContext http,
+        DeploymentDbContext db,
+        PackageStorage storage,
+        CancellationToken ct)
+    {
+        (ClientEntity? client, IResult? failure) = await AuthenticateAsync(http, db, ct);
+        if (failure is not null) return failure;
+        if (client!.Status != ClientApprovalStatus.Approved)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        PackageVersionEntity? pv = await db.PackageVersions
+            .FirstOrDefaultAsync(v => v.PackageId == packageId && v.Version == version, ct);
+        if (pv is null || !storage.Exists(pv.PayloadStoredName))
+            return Results.NotFound();
+
+        Stream stream = storage.OpenRead(pv.PayloadStoredName);
+        string fileName = string.IsNullOrWhiteSpace(pv.PayloadFileName)
+            ? $"package-{packageId}-{version}.bin"
+            : pv.PayloadFileName;
+
+        return Results.File(stream, "application/octet-stream", fileName, enableRangeProcessing: true);
+    }
+
+    /// <summary>Same payload as <see cref="DownloadStepAsync"/> but without the
+    /// assignment check (Debug-Lauf, see <see cref="DownloadDebugAsync"/>).</summary>
+    private static async Task<IResult> DownloadStepDebugAsync(
+        int stepId,
+        HttpContext http,
+        DeploymentDbContext db,
+        PackageStorage storage,
+        CancellationToken ct)
+    {
+        (ClientEntity? client, IResult? failure) = await AuthenticateAsync(http, db, ct);
+        if (failure is not null) return failure;
+        if (client!.Status != ClientApprovalStatus.Approved)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        PackageStepEntity? step = await db.PackageSteps.FirstOrDefaultAsync(s => s.Id == stepId, ct);
+        if (step is null || string.IsNullOrEmpty(step.PayloadStoredName) || !storage.Exists(step.PayloadStoredName))
+            return Results.NotFound();
 
         Stream stream = storage.OpenRead(step.PayloadStoredName);
         string fileName = string.IsNullOrWhiteSpace(step.PayloadFileName)

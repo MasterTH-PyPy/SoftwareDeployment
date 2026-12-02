@@ -338,6 +338,58 @@ public sealed class DeploymentService(
             .ToList(),
     };
 
+    /// <summary>
+    /// Every package and its versions, for the agent GUI's "Debug-Lauf" picker
+    /// (see docs/architecture.md). Returned regardless of IsEnabled, assignment
+    /// or approval state — the whole point is to let an admin pick something
+    /// that is NOT normally rolled out yet and test it on one machine.
+    /// </summary>
+    public async Task<List<DebugPackageDto>> GetDebugCatalogAsync(CancellationToken ct = default)
+    {
+        List<PackageVersionEntity> versions = await db.PackageVersions
+            .Include(v => v.Package)
+            .ToListAsync(ct);
+
+        return versions
+            .GroupBy(v => v.Package)
+            .OrderBy(g => g.Key.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new DebugPackageDto
+            {
+                PackageId = g.Key.Id,
+                PackageName = g.Key.Name,
+                IsEnabled = g.Key.IsEnabled,
+                Versions = g
+                    .OrderByDescending(v => v.CreatedAtUtc)
+                    .Select(v => new DebugVersionDto { Version = v.Version, IsCurrent = v.IsCurrent })
+                    .ToList(),
+            })
+            .Where(p => p.Versions.Count > 0)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Builds the deployment task for one specific package version, completely
+    /// bypassing IsEnabled, assignments, the maintenance window, dependencies
+    /// and staged rollout — for the agent GUI's "Debug-Lauf" (see
+    /// docs/architecture.md). Not used by the normal poll path; the returned
+    /// task is marked <see cref="DeploymentTaskDto.IsDebugRun"/> so the client
+    /// knows to use the debug-payload download endpoints and the server knows
+    /// not to touch ClientPackageStates when the result is reported back.
+    /// </summary>
+    public async Task<DeploymentTaskDto?> BuildDebugTaskAsync(
+        int packageId, string version, CancellationToken ct = default)
+    {
+        PackageVersionEntity? v = await db.PackageVersions
+            .Include(x => x.Package)
+            .Include(x => x.Steps)
+            .FirstOrDefaultAsync(x => x.PackageId == packageId && x.Version == version, ct);
+        if (v is null) return null;
+
+        DeploymentTaskDto task = ToInstallTask(v, force: true);
+        task.IsDebugRun = true;
+        return task;
+    }
+
     /// <summary>Which of the given pilot groups contain this client (direct
     /// membership or via one of its effective AD SIDs).</summary>
     private async Task<HashSet<int>> PilotGroupsOfClientAsync(

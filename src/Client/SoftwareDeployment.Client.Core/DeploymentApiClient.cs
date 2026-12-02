@@ -108,4 +108,55 @@ public sealed class DeploymentApiClient : IDisposable
     }
 
     public void Dispose() => _http.Dispose();
+
+    // ---- Debug-Lauf (see docs/architecture.md) ----------------------------
+
+    /// <summary>Every package and its versions, for the "Debug-Lauf" picker.</summary>
+    public async Task<DebugCatalogResponse> GetDebugCatalogAsync(CancellationToken ct = default)
+    {
+        using HttpResponseMessage resp = await _http.GetAsync(ApiRoutes.DebugCatalog, ct);
+        resp.EnsureSuccessStatusCode();
+        return await resp.Content.ReadFromJsonAsync<DebugCatalogResponse>(ct) ?? new DebugCatalogResponse();
+    }
+
+    /// <summary>The deployment task for one specific package version, bypassing
+    /// IsEnabled/assignment/window/rollout (Debug-Lauf).</summary>
+    public async Task<DeploymentTaskDto> GetDebugTaskAsync(int packageId, string version, CancellationToken ct = default)
+    {
+        using HttpResponseMessage resp = await _http.GetAsync(ApiRoutes.DebugTask(packageId, version), ct);
+        if (resp.StatusCode == HttpStatusCode.NotFound)
+            throw new InvalidOperationException("Paket/Version nicht gefunden.");
+        resp.EnsureSuccessStatusCode();
+
+        return await resp.Content.ReadFromJsonAsync<DeploymentTaskDto>(ct)
+               ?? throw new InvalidOperationException("Leere Antwort auf die Debug-Lauf-Anfrage.");
+    }
+
+    /// <summary>Downloads a package payload for a debug run (no assignment check).</summary>
+    public async Task DownloadDebugAsync(int packageId, string version, string destPath, CancellationToken ct = default)
+    {
+        string url = ApiRoutes.DebugPayload(packageId, version);
+        using HttpResponseMessage resp = await _http.GetAsync(
+            url, HttpCompletionOption.ResponseHeadersRead, ct);
+        resp.EnsureSuccessStatusCode();
+
+        await using Stream src = await resp.Content.ReadAsStreamAsync(ct);
+        await using var dst = new FileStream(
+            destPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true);
+        await src.CopyToAsync(dst, ct);
+    }
+
+    /// <summary>Downloads a single step's own payload for a debug run (no assignment check).</summary>
+    public async Task DownloadStepDebugAsync(int stepId, string destPath, CancellationToken ct = default)
+    {
+        string url = ApiRoutes.DebugStepPayload(stepId);
+        using HttpResponseMessage resp = await _http.GetAsync(
+            url, HttpCompletionOption.ResponseHeadersRead, ct);
+        resp.EnsureSuccessStatusCode();
+
+        await using Stream src = await resp.Content.ReadAsStreamAsync(ct);
+        await using var dst = new FileStream(
+            destPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true);
+        await src.CopyToAsync(dst, ct);
+    }
 }

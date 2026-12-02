@@ -243,13 +243,14 @@ else
         {
             <table>
                 <thead>
-                    <tr><th>Zeitpunkt</th><th>Paket</th><th>Version</th><th>Status</th><th>Exit</th><th>Befehl</th><th>Meldung</th></tr>
+                    <tr><th>Zeitpunkt</th><th>Art</th><th>Paket</th><th>Version</th><th>Status</th><th>Exit</th><th>Befehl</th><th>Meldung</th></tr>
                 </thead>
                 <tbody>
                     @foreach (var l in _logs)
                     {
                         <tr>
                             <td class="mono">@Fmt.Local(l.ReportedAtUtc, "dd.MM.yy HH:mm:ss")</td>
+                            <td>@StatusBadge.RenderDebugRun(l.IsDebugRun)</td>
                             <td>@l.PackageName</td>
                             <td class="mono">@l.Version</td>
                             <td>@StatusBadge.Render(l.Status)</td>

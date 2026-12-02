@@ -7,6 +7,7 @@ partial class MainForm
     private System.Windows.Forms.TabControl tabs;
     private System.Windows.Forms.TabPage tabStatus;
     private System.Windows.Forms.TabPage tabPackages;
+    private System.Windows.Forms.TabPage tabDebug;
     private System.Windows.Forms.TabPage tabLog;
     private System.Windows.Forms.TabPage tabConfig;
 
@@ -25,6 +26,21 @@ partial class MainForm
     private System.Windows.Forms.Panel panelLogBar;
     private System.Windows.Forms.Button btnLogRefresh;
     private System.Windows.Forms.TextBox txtLog;
+
+    private System.Windows.Forms.Panel panelDebugBar;
+    private System.Windows.Forms.Label lblDebugPackage;
+    private System.Windows.Forms.ComboBox cboDebugPackage;
+    private System.Windows.Forms.Label lblDebugVersion;
+    private System.Windows.Forms.ComboBox cboDebugVersion;
+    private System.Windows.Forms.Button btnDebugRefresh;
+    private System.Windows.Forms.Button btnDebugRun;
+    private System.Windows.Forms.ListView lvDebugSteps;
+    private System.Windows.Forms.ColumnHeader colDebugStep;
+    private System.Windows.Forms.ColumnHeader colDebugPhase;
+    private System.Windows.Forms.ColumnHeader colDebugExit;
+    private System.Windows.Forms.ColumnHeader colDebugMsg;
+    private System.Windows.Forms.ColumnHeader colDebugTime;
+    private System.Windows.Forms.Label lblDebugResult;
 
     private System.Windows.Forms.Label lblServer;
     private System.Windows.Forms.TextBox txtServer;
@@ -55,6 +71,21 @@ partial class MainForm
         this.colPkgStatus = new System.Windows.Forms.ColumnHeader();
         this.colPkgUpdated = new System.Windows.Forms.ColumnHeader();
         this.colPkgMsg = new System.Windows.Forms.ColumnHeader();
+        this.tabDebug = new System.Windows.Forms.TabPage();
+        this.lvDebugSteps = new System.Windows.Forms.ListView();
+        this.colDebugStep = new System.Windows.Forms.ColumnHeader();
+        this.colDebugPhase = new System.Windows.Forms.ColumnHeader();
+        this.colDebugExit = new System.Windows.Forms.ColumnHeader();
+        this.colDebugMsg = new System.Windows.Forms.ColumnHeader();
+        this.colDebugTime = new System.Windows.Forms.ColumnHeader();
+        this.lblDebugResult = new System.Windows.Forms.Label();
+        this.panelDebugBar = new System.Windows.Forms.Panel();
+        this.lblDebugPackage = new System.Windows.Forms.Label();
+        this.cboDebugPackage = new System.Windows.Forms.ComboBox();
+        this.lblDebugVersion = new System.Windows.Forms.Label();
+        this.cboDebugVersion = new System.Windows.Forms.ComboBox();
+        this.btnDebugRefresh = new System.Windows.Forms.Button();
+        this.btnDebugRun = new System.Windows.Forms.Button();
         this.tabLog = new System.Windows.Forms.TabPage();
         this.txtLog = new System.Windows.Forms.TextBox();
         this.panelLogBar = new System.Windows.Forms.Panel();
@@ -71,6 +102,8 @@ partial class MainForm
         this.tabStatus.SuspendLayout();
         this.panelStatusBar.SuspendLayout();
         this.tabPackages.SuspendLayout();
+        this.tabDebug.SuspendLayout();
+        this.panelDebugBar.SuspendLayout();
         this.tabLog.SuspendLayout();
         this.panelLogBar.SuspendLayout();
         this.tabConfig.SuspendLayout();
@@ -80,6 +113,7 @@ partial class MainForm
         //
         this.tabs.Controls.Add(this.tabStatus);
         this.tabs.Controls.Add(this.tabPackages);
+        this.tabs.Controls.Add(this.tabDebug);
         this.tabs.Controls.Add(this.tabLog);
         this.tabs.Controls.Add(this.tabConfig);
         this.tabs.Dock = System.Windows.Forms.DockStyle.Fill;
@@ -184,6 +218,129 @@ partial class MainForm
         this.colPkgUpdated.Width = 140;
         this.colPkgMsg.Text = "Meldung";
         this.colPkgMsg.Width = 200;
+        //
+        // tabDebug
+        //
+        this.tabDebug.Controls.Add(this.lvDebugSteps);
+        this.tabDebug.Controls.Add(this.lblDebugResult);
+        this.tabDebug.Controls.Add(this.panelDebugBar);
+        this.tabDebug.Location = new System.Drawing.Point(4, 24);
+        this.tabDebug.Name = "tabDebug";
+        this.tabDebug.Padding = new System.Windows.Forms.Padding(10);
+        this.tabDebug.Size = new System.Drawing.Size(812, 572);
+        this.tabDebug.TabIndex = 4;
+        this.tabDebug.Text = "Debug-Lauf";
+        this.tabDebug.UseVisualStyleBackColor = true;
+        //
+        // panelDebugBar
+        //
+        this.panelDebugBar.Controls.Add(this.lblDebugPackage);
+        this.panelDebugBar.Controls.Add(this.cboDebugPackage);
+        this.panelDebugBar.Controls.Add(this.lblDebugVersion);
+        this.panelDebugBar.Controls.Add(this.cboDebugVersion);
+        this.panelDebugBar.Controls.Add(this.btnDebugRefresh);
+        this.panelDebugBar.Controls.Add(this.btnDebugRun);
+        this.panelDebugBar.Dock = System.Windows.Forms.DockStyle.Top;
+        this.panelDebugBar.Location = new System.Drawing.Point(10, 10);
+        this.panelDebugBar.Name = "panelDebugBar";
+        this.panelDebugBar.Size = new System.Drawing.Size(792, 44);
+        this.panelDebugBar.TabIndex = 0;
+        //
+        // lblDebugPackage
+        //
+        this.lblDebugPackage.AutoSize = true;
+        this.lblDebugPackage.Location = new System.Drawing.Point(0, 12);
+        this.lblDebugPackage.Name = "lblDebugPackage";
+        this.lblDebugPackage.Size = new System.Drawing.Size(40, 15);
+        this.lblDebugPackage.TabIndex = 0;
+        this.lblDebugPackage.Text = "Paket:";
+        //
+        // cboDebugPackage
+        //
+        this.cboDebugPackage.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+        this.cboDebugPackage.Location = new System.Drawing.Point(46, 8);
+        this.cboDebugPackage.Name = "cboDebugPackage";
+        this.cboDebugPackage.Size = new System.Drawing.Size(220, 23);
+        this.cboDebugPackage.TabIndex = 1;
+        this.cboDebugPackage.SelectedIndexChanged += new System.EventHandler(this.CboDebugPackage_SelectedIndexChanged);
+        //
+        // lblDebugVersion
+        //
+        this.lblDebugVersion.AutoSize = true;
+        this.lblDebugVersion.Location = new System.Drawing.Point(276, 12);
+        this.lblDebugVersion.Name = "lblDebugVersion";
+        this.lblDebugVersion.Size = new System.Drawing.Size(55, 15);
+        this.lblDebugVersion.TabIndex = 2;
+        this.lblDebugVersion.Text = "Version:";
+        //
+        // cboDebugVersion
+        //
+        this.cboDebugVersion.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+        this.cboDebugVersion.Location = new System.Drawing.Point(336, 8);
+        this.cboDebugVersion.Name = "cboDebugVersion";
+        this.cboDebugVersion.Size = new System.Drawing.Size(140, 23);
+        this.cboDebugVersion.TabIndex = 3;
+        //
+        // btnDebugRefresh
+        //
+        this.btnDebugRefresh.Location = new System.Drawing.Point(486, 7);
+        this.btnDebugRefresh.Name = "btnDebugRefresh";
+        this.btnDebugRefresh.Size = new System.Drawing.Size(130, 30);
+        this.btnDebugRefresh.TabIndex = 4;
+        this.btnDebugRefresh.Text = "Katalog laden";
+        this.btnDebugRefresh.UseVisualStyleBackColor = true;
+        this.btnDebugRefresh.Click += new System.EventHandler(this.BtnDebugRefresh_Click);
+        //
+        // btnDebugRun
+        //
+        this.btnDebugRun.Location = new System.Drawing.Point(626, 7);
+        this.btnDebugRun.Name = "btnDebugRun";
+        this.btnDebugRun.Size = new System.Drawing.Size(160, 30);
+        this.btnDebugRun.TabIndex = 5;
+        this.btnDebugRun.Text = "Debug-Lauf starten";
+        this.btnDebugRun.UseVisualStyleBackColor = true;
+        this.btnDebugRun.Click += new System.EventHandler(this.BtnDebugRun_Click);
+        //
+        // lvDebugSteps
+        //
+        this.lvDebugSteps.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] {
+            this.colDebugStep,
+            this.colDebugPhase,
+            this.colDebugExit,
+            this.colDebugMsg,
+            this.colDebugTime});
+        this.lvDebugSteps.Dock = System.Windows.Forms.DockStyle.Fill;
+        this.lvDebugSteps.FullRowSelect = true;
+        this.lvDebugSteps.GridLines = true;
+        this.lvDebugSteps.Location = new System.Drawing.Point(10, 54);
+        this.lvDebugSteps.Name = "lvDebugSteps";
+        this.lvDebugSteps.Size = new System.Drawing.Size(792, 478);
+        this.lvDebugSteps.TabIndex = 1;
+        this.lvDebugSteps.UseCompatibleStateImageBehavior = false;
+        this.lvDebugSteps.View = System.Windows.Forms.View.Details;
+        //
+        // debug columns
+        //
+        this.colDebugStep.Text = "Schritt";
+        this.colDebugStep.Width = 180;
+        this.colDebugPhase.Text = "Status";
+        this.colDebugPhase.Width = 150;
+        this.colDebugExit.Text = "Exitcode";
+        this.colDebugExit.Width = 80;
+        this.colDebugMsg.Text = "Meldung";
+        this.colDebugMsg.Width = 290;
+        this.colDebugTime.Text = "Zeit";
+        this.colDebugTime.Width = 70;
+        //
+        // lblDebugResult
+        //
+        this.lblDebugResult.Dock = System.Windows.Forms.DockStyle.Bottom;
+        this.lblDebugResult.Location = new System.Drawing.Point(10, 532);
+        this.lblDebugResult.Name = "lblDebugResult";
+        this.lblDebugResult.Padding = new System.Windows.Forms.Padding(0, 6, 0, 0);
+        this.lblDebugResult.Size = new System.Drawing.Size(792, 30);
+        this.lblDebugResult.TabIndex = 2;
+        this.lblDebugResult.Text = "Paket und Version wählen, dann „Debug-Lauf starten“. Benötigt Administratorrechte.";
         //
         // tabLog
         //
@@ -322,6 +479,9 @@ partial class MainForm
         this.tabStatus.PerformLayout();
         this.panelStatusBar.ResumeLayout(false);
         this.tabPackages.ResumeLayout(false);
+        this.tabDebug.ResumeLayout(false);
+        this.panelDebugBar.ResumeLayout(false);
+        this.panelDebugBar.PerformLayout();
         this.tabLog.ResumeLayout(false);
         this.tabLog.PerformLayout();
         this.panelLogBar.ResumeLayout(false);

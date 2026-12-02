@@ -15,7 +15,12 @@ namespace SoftwareDeployment.Client.Core;
 /// </summary>
 public sealed class InstallRunner(DeploymentApiClient api)
 {
-    public async Task<InstallResultDto> RunAsync(DeploymentTaskDto task, CancellationToken ct)
+    /// <param name="onProgress">Optional, called after every step (and once for a
+    /// flat, step-less task) so a caller — the agent GUI's "Debug-Lauf" — can show
+    /// live, per-step progress instead of only the final aggregate result. Never
+    /// used by the normal (polled) install path.</param>
+    public async Task<InstallResultDto> RunAsync(
+        DeploymentTaskDto task, CancellationToken ct, Action<DebugStepProgress>? onProgress = null)
     {
         if (task.Operation == DeploymentOperation.Uninstall)
             return await RunUninstallAsync(task, ct);
@@ -26,6 +31,7 @@ public sealed class InstallRunner(DeploymentApiClient api)
             Version = task.Version,
             Status = InstallResultStatus.Running,
             StartedAtUtc = DateTimeOffset.UtcNow,
+            IsDebugRun = task.IsDebugRun,
         };
 
         // Blocking application open? Defer normally; on Force, terminate it (and
@@ -53,7 +59,10 @@ public sealed class InstallRunner(DeploymentApiClient api)
             Directory.CreateDirectory(workDir);
 
             string payloadPath = Path.Combine(workDir, SafeName(task.PayloadFileName, $"package-{task.PackageId}.bin"));
-            await api.DownloadAsync(task.PackageId, task.Version, payloadPath, ct);
+            if (task.IsDebugRun)
+                await api.DownloadDebugAsync(task.PackageId, task.Version, payloadPath, ct);
+            else
+                await api.DownloadAsync(task.PackageId, task.Version, payloadPath, ct);
 
             if (!string.IsNullOrEmpty(task.PayloadSha256))
             {
@@ -79,13 +88,18 @@ public sealed class InstallRunner(DeploymentApiClient api)
                 }
 
                 (InstallResultStatus status, int? exitCode, string? message) =
-                    await RunStepsAsync(task, workDir, mainExtractDir, ct);
+                    await RunStepsAsync(task, workDir, mainExtractDir, onProgress, ct);
                 result.Status = status;
                 result.ExitCode = exitCode;
                 result.Message = message;
             }
             else
             {
+                onProgress?.Invoke(new DebugStepProgress
+                {
+                    StepIndex = 1, StepCount = 1, StepName = task.PackageName, Phase = "Wird ausgeführt",
+                });
+
                 string commandPath;
                 if (task.PayloadIsArchive)
                 {
@@ -106,6 +120,13 @@ public sealed class InstallRunner(DeploymentApiClient api)
                 result.Status = IsSuccess(task.SuccessExitCodes, exitCode)
                     ? InstallResultStatus.Success
                     : InstallResultStatus.Failed;
+
+                onProgress?.Invoke(new DebugStepProgress
+                {
+                    StepIndex = 1, StepCount = 1, StepName = task.PackageName,
+                    Phase = result.Status == InstallResultStatus.Success ? "OK" : "Fehlgeschlagen",
+                    ExitCode = exitCode, Message = result.Message,
+                });
             }
 
             if (result.Status == InstallResultStatus.Success)
@@ -249,26 +270,44 @@ public sealed class InstallRunner(DeploymentApiClient api)
     /// downloaded just for that step. A step whose exit code is not in its own
     /// SuccessExitCodes fails the whole task immediately; otherwise an optional
     /// completion check is polled until it succeeds or TimeoutSeconds elapses
-    /// (timeout = proceed anyway, noted as a warning).
+    /// (timeout = proceed anyway, noted as a warning). <paramref name="onProgress"/>
+    /// is called before/after every step so a "Debug-Lauf" can show live progress.
     /// </summary>
     private async Task<(InstallResultStatus Status, int? ExitCode, string? Message)> RunStepsAsync(
-        DeploymentTaskDto task, string workDir, string? mainExtractDir, CancellationToken ct)
+        DeploymentTaskDto task, string workDir, string? mainExtractDir,
+        Action<DebugStepProgress>? onProgress, CancellationToken ct)
     {
         var log = new StringBuilder();
         int? lastExitCode = null;
 
-        foreach (DeploymentStepDto step in task.Steps.OrderBy(s => s.StepOrder))
+        List<DeploymentStepDto> orderedSteps = task.Steps.OrderBy(s => s.StepOrder).ToList();
+        int stepCount = orderedSteps.Count;
+
+        for (int i = 0; i < stepCount; i++)
         {
+            DeploymentStepDto step = orderedSteps[i];
+            int stepIndex = i + 1;
+
+            void Report(string phase, int? exitCode = null, string? message = null) => onProgress?.Invoke(
+                new DebugStepProgress
+                {
+                    StepIndex = stepIndex, StepCount = stepCount, StepName = step.Name,
+                    Phase = phase, ExitCode = exitCode, Message = message,
+                });
+
             string commandPath;
             string stepWorkDir = workDir;
 
             if (step.SourceType == StepSourceType.ArchiveFile)
             {
+                Report("Wird ausgeführt");
                 string baseDir = mainExtractDir ?? workDir;
                 commandPath = Path.Combine(baseDir, step.CommandFileName);
                 if (!File.Exists(commandPath))
                 {
-                    log.AppendLine($"Step {step.StepOrder} '{step.Name}': Datei '{step.CommandFileName}' nicht im Archiv gefunden.");
+                    string msg = $"Datei '{step.CommandFileName}' nicht im Archiv gefunden.";
+                    log.AppendLine($"Step {step.StepOrder} '{step.Name}': {msg}");
+                    Report("Fehlgeschlagen", message: msg);
                     return (InstallResultStatus.Failed, lastExitCode, Trim(log.ToString()));
                 }
             }
@@ -278,17 +317,23 @@ public sealed class InstallRunner(DeploymentApiClient api)
                 // downloaded separately (an InlineScript's "payload" is simply
                 // the Batch/PowerShell file the server generated from the typed
                 // source — downloading and running it needs no special casing).
+                Report("Lädt Payload herunter");
                 stepWorkDir = Path.Combine(workDir, $"step_{step.StepOrder}_{step.Id}");
                 Directory.CreateDirectory(stepWorkDir);
                 string stepPayloadPath = Path.Combine(stepWorkDir, SafeName(step.PayloadFileName, $"step-{step.Id}.bin"));
 
                 try
                 {
-                    await api.DownloadStepAsync(step.Id, stepPayloadPath, ct);
+                    if (task.IsDebugRun)
+                        await api.DownloadStepDebugAsync(step.Id, stepPayloadPath, ct);
+                    else
+                        await api.DownloadStepAsync(step.Id, stepPayloadPath, ct);
                 }
                 catch (Exception ex)
                 {
-                    log.AppendLine($"Step {step.StepOrder} '{step.Name}': Download fehlgeschlagen – {ex.Message}");
+                    string msg = $"Download fehlgeschlagen – {ex.Message}";
+                    log.AppendLine($"Step {step.StepOrder} '{step.Name}': {msg}");
+                    Report("Fehlgeschlagen", message: msg);
                     return (InstallResultStatus.Failed, lastExitCode, Trim(log.ToString()));
                 }
 
@@ -297,7 +342,9 @@ public sealed class InstallRunner(DeploymentApiClient api)
                     string actual = await Sha256HexAsync(stepPayloadPath, ct);
                     if (!actual.Equals(step.PayloadSha256, StringComparison.OrdinalIgnoreCase))
                     {
-                        log.AppendLine($"Step {step.StepOrder} '{step.Name}': SHA-256 stimmt nicht überein – Download beschädigt.");
+                        const string msg = "SHA-256 stimmt nicht überein – Download beschädigt.";
+                        log.AppendLine($"Step {step.StepOrder} '{step.Name}': {msg}");
+                        Report("Fehlgeschlagen", message: msg);
                         return (InstallResultStatus.Failed, lastExitCode, Trim(log.ToString()));
                     }
                 }
@@ -309,7 +356,9 @@ public sealed class InstallRunner(DeploymentApiClient api)
                     commandPath = Path.Combine(stepExtractDir, step.CommandFileName);
                     if (!File.Exists(commandPath))
                     {
-                        log.AppendLine($"Step {step.StepOrder} '{step.Name}': Datei '{step.CommandFileName}' nicht im Step-Archiv gefunden.");
+                        string msg = $"Datei '{step.CommandFileName}' nicht im Step-Archiv gefunden.";
+                        log.AppendLine($"Step {step.StepOrder} '{step.Name}': {msg}");
+                        Report("Fehlgeschlagen", message: msg);
                         return (InstallResultStatus.Failed, lastExitCode, Trim(log.ToString()));
                     }
                 }
@@ -317,6 +366,8 @@ public sealed class InstallRunner(DeploymentApiClient api)
                 {
                     commandPath = stepPayloadPath;
                 }
+
+                Report("Wird ausgeführt");
             }
 
             (int exitCode, string output) = await ExecuteAsync(step.InstallerType, commandPath, step.Arguments, ct);
@@ -329,16 +380,23 @@ public sealed class InstallRunner(DeploymentApiClient api)
             {
                 AgentLog.Write("ERROR",
                     $"{task.PackageName} {task.Version}: Step {step.StepOrder} '{step.Name}' fehlgeschlagen (Exitcode {exitCode}).");
+                Report("Fehlgeschlagen", exitCode, Trim(output));
                 return (InstallResultStatus.Failed, exitCode, Trim(log.ToString()));
             }
 
+            string? checkNote = null;
             if (!string.IsNullOrWhiteSpace(step.CompletionCheckCommand))
             {
+                Report("Wartet auf Abschluss-Check", exitCode);
                 bool confirmed = await WaitForCompletionCheckAsync(step, ct);
-                log.AppendLine(confirmed
-                    ? $"Step {step.StepOrder}: Abschluss-Check bestätigt."
-                    : $"Step {step.StepOrder}: Abschluss-Check – Timeout nach {step.TimeoutSeconds}s, mache trotzdem weiter.");
+                checkNote = confirmed
+                    ? "Abschluss-Check bestätigt."
+                    : $"Abschluss-Check – Timeout nach {step.TimeoutSeconds}s, mache trotzdem weiter.";
+                log.AppendLine($"Step {step.StepOrder}: {checkNote}");
             }
+
+            Report(checkNote is not null && checkNote.StartsWith("Abschluss-Check – Timeout", StringComparison.Ordinal)
+                ? "Timeout – weiter" : "OK", exitCode, checkNote ?? Trim(output));
 
             AgentLog.Info($"{task.PackageName} {task.Version}: Step {step.StepOrder} '{step.Name}' abgeschlossen.");
         }
