@@ -152,6 +152,19 @@ public sealed class AssignmentEntity
     /// <summary>Display name captured at assignment time (for the admin UI).</summary>
     public string TargetName { get; set; } = string.Empty;
 
+    /// <summary>
+    /// When true, this row EXCLUDES the target from the package instead of
+    /// assigning it: even though it is covered by a broader include (e.g. an
+    /// "all computers" group, or the package was forced server-wide), this
+    /// specific user/group/computer/client never receives it. Exclusions always
+    /// win over an include for the same package. A per-client "Force" click on
+    /// the client page still overrides an exclusion (same as it already
+    /// overrides "not assigned"); an "Uninstall" request always wins last.
+    /// Exclusions do not block a package that is pulled in only as a hard
+    /// dependency of another package the target IS assigned.
+    /// </summary>
+    public bool IsExclusion { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 }
 

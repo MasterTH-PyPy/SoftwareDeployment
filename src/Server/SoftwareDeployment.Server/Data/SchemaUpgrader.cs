@@ -49,6 +49,7 @@ public static class SchemaUpgrader
         ("Clients", "CertificateThumbprint", "TEXT NULL"),
         ("Clients", "CertificateSubject", "TEXT NULL"),
         ("Clients", "CertificateNotAfterUtc", "TEXT NULL"),
+        ("Assignments", "IsExclusion", "INTEGER NOT NULL DEFAULT 0"),
     };
 
     /// <summary>Tables introduced after the first release; created on existing DBs.

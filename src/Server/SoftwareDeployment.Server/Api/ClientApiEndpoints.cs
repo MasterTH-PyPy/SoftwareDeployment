@@ -301,20 +301,23 @@ public static class ClientApiEndpoints
 
     /// <summary>
     /// Packages that concern the client: assigned (directly or via one of the given
-    /// SIDs), forced, and — transitively — their dependencies (which the server
-    /// hands out even without an assignment of their own).
+    /// SIDs) and not excluded, forced (always wins, even over an exclusion), and —
+    /// transitively — their dependencies (which the server hands out even without
+    /// an assignment of their own; a hard dependency is not blocked by an exclusion
+    /// on the dependency itself).
     /// </summary>
     private static async Task<HashSet<int>> AllowedPackageIdsAsync(
         DeploymentDbContext db, ClientEntity client, List<string> sids, CancellationToken ct)
     {
         string clientIdKey = client.Id.ToString();
-        var result = (await db.Assignments
+        List<(int PackageId, bool IsExclusion)> matches = await db.Assignments
                 .Where(a => (a.TargetType == AssignmentTargetType.Client && a.TargetSid == clientIdKey)
                             || (a.TargetType != AssignmentTargetType.Client && sids.Contains(a.TargetSid)))
-                .Select(a => a.PackageId)
-                .Distinct()
-                .ToListAsync(ct))
-            .ToHashSet();
+                .Select(a => new ValueTuple<int, bool>(a.PackageId, a.IsExclusion))
+                .ToListAsync(ct);
+
+        var result = matches.Where(m => !m.IsExclusion).Select(m => m.PackageId).ToHashSet();
+        result.ExceptWith(matches.Where(m => m.IsExclusion).Select(m => m.PackageId));
 
         result.UnionWith(await db.ClientPackageStates
             .Where(s => s.ClientId == client.Id && s.ForceRequestedAtUtc != null)
