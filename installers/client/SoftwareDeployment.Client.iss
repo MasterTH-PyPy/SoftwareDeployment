@@ -69,7 +69,21 @@ Type: filesandordirs; Name: "{commonappdata}\SoftwareDeployment\Agent"
 var
   AgentPage: TInputQueryWizardPage;
 
+{ Values supplied on the command line for an unattended rollout:
+    SoftwareDeployment-Agent-Setup.exe /VERYSILENT /SERVER=https://... /KEY=... }
+function ParamServer(): String;
+begin
+  Result := Trim(ExpandConstant('{param:SERVER|}'));
+end;
+
+function ParamKey(): String;
+begin
+  Result := Trim(ExpandConstant('{param:KEY|}'));
+end;
+
 procedure InitializeWizard;
+var
+  PreServer: String;
 begin
   AgentPage := CreateInputQueryPage(wpSelectDir,
     'Server-Verbindung',
@@ -77,7 +91,13 @@ begin
     'Bitte die Server-URL (HTTPS) und den Installations-Key eingeben. Der Key steht im Server-Web-Interface unter Einstellungen.');
   AgentPage.Add('Server-URL (HTTPS):', False);
   AgentPage.Add('Installations-Key:', False);
-  AgentPage.Values[0] := 'https://';
+
+  { Prefill from command-line parameters (used for both silent and attended rollout). }
+  PreServer := ParamServer();
+  if PreServer = '' then
+    PreServer := 'https://';
+  AgentPage.Values[0] := PreServer;
+  AgentPage.Values[1] := ParamKey();
 end;
 
 function GetServerUrl(Param: String): String;
@@ -90,20 +110,50 @@ begin
   Result := Trim(AgentPage.Values[1]);
 end;
 
+function ValuesValid(var Msg: String): Boolean;
+begin
+  Result := False;
+  if Pos('https://', LowerCase(GetServerUrl(''))) <> 1 then
+    Msg := 'Die Server-URL muss mit https:// beginnen (keine unverschluesselte Verbindung).'
+  else if GetEnrollmentKey('') = '' then
+    Msg := 'Bitte den Installations-Key eingeben.'
+  else
+    Result := True;
+end;
+
+{ Skip the input page when both values were supplied on the command line, so an
+  attended install launched with /SERVER= /KEY= doesn't ask for them again. }
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+  if PageID = AgentPage.ID then
+    Result := (ParamServer() <> '') and (ParamKey() <> '');
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Msg: String;
 begin
   Result := True;
   if CurPageID = AgentPage.ID then
   begin
-    if Pos('https://', LowerCase(Trim(AgentPage.Values[0]))) <> 1 then
+    if not ValuesValid(Msg) then
     begin
-      MsgBox('Die Server-URL muss mit https:// beginnen (keine unverschluesselte Verbindung).', mbError, MB_OK);
-      Result := False;
-    end
-    else if Trim(AgentPage.Values[1]) = '' then
-    begin
-      MsgBox('Bitte den Installations-Key eingeben.', mbError, MB_OK);
+      MsgBox(Msg, mbError, MB_OK);
       Result := False;
     end;
   end;
+end;
+
+{ Runs in every mode (including /SILENT and /VERYSILENT, where no page is shown).
+  A non-empty result aborts the install with that message, so a misconfigured
+  silent rollout fails loudly instead of installing an agent that can never enroll. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Msg: String;
+begin
+  if ValuesValid(Msg) then
+    Result := ''
+  else
+    Result := Msg;
 end;
