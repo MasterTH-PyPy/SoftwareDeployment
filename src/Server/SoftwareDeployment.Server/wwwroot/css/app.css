@@ -241,18 +241,23 @@ input[type=file]::-webkit-file-upload-button {
     gap: .4rem;
     padding: .5rem 1rem;
     margin-right: .7rem;
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--primary);
     border-radius: 7px;
     font-weight: 600;
     font-size: .88rem;
     font-family: inherit;
     cursor: pointer;
-    background: var(--surface-muted);
-    color: var(--text);
+    background: var(--primary);
+    color: #04201c;
     transition: all .12s;
 }
 input[type=file]::file-selector-button:hover,
-input[type=file]::-webkit-file-upload-button:hover { border-color: var(--primary); color: var(--primary-hover); }
+input[type=file]::-webkit-file-upload-button:hover {
+    background: var(--primary-hover);
+    border-color: var(--primary-hover);
+    color: #04201c;
+    box-shadow: 0 0 14px rgba(45, 212, 191, .4);
+}
 textarea { font-family: var(--mono); font-size: .85rem; }
 .field { margin-bottom: 1rem; }
 .field-row { display: flex; gap: 1rem; flex-wrap: wrap; }
@@ -359,6 +364,8 @@ html[data-theme="light"] {
 }
 html[data-theme="light"] .btn-primary { color: #ffffff; }
 html[data-theme="light"] .btn-success { color: #ffffff; }
+html[data-theme="light"] input[type=file]::file-selector-button,
+html[data-theme="light"] input[type=file]::-webkit-file-upload-button { color: #ffffff; }
 html[data-theme="light"] .brand-title { color: #fff; }
 
 .theme-toggle {
