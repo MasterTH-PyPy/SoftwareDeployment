@@ -226,6 +226,33 @@ input[type=text], input[type=password], input[type=number], textarea, select {
 }
 input::placeholder, textarea::placeholder { color: #566072; }
 input:focus, textarea:focus, select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-dim); }
+
+/* native file picker: style the browser's own button like the app's .btn,
+   so it doesn't show as a plain white OS control inside the dark theme */
+input[type=file] {
+    width: auto;
+    color: var(--text-muted);
+    font-size: .85rem;
+}
+input[type=file]::file-selector-button,
+input[type=file]::-webkit-file-upload-button {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .5rem 1rem;
+    margin-right: .7rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 7px;
+    font-weight: 600;
+    font-size: .88rem;
+    font-family: inherit;
+    cursor: pointer;
+    background: var(--surface-muted);
+    color: var(--text);
+    transition: all .12s;
+}
+input[type=file]::file-selector-button:hover,
+input[type=file]::-webkit-file-upload-button:hover { border-color: var(--primary); color: var(--primary-hover); }
 textarea { font-family: var(--mono); font-size: .85rem; }
 .field { margin-bottom: 1rem; }
 .field-row { display: flex; gap: 1rem; flex-wrap: wrap; }
