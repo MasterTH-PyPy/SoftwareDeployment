@@ -15,6 +15,9 @@
   <ItemGroup>
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
+    <!-- Pin SQLitePCLRaw out of the GHSA-2m69-gcr7-jv3q range (affected: lib.e_sqlite3
+         <= 2.1.11). 2.1.14 bundles a fixed SQLite; overrides the transitive 2.1.11. -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
     <!-- System.DirectoryServices is provided by the Windows Desktop framework
          for net*-windows targets (NU1510), so no explicit package reference. -->
   </ItemGroup>
