@@ -53,6 +53,7 @@ builder.Services.AddSingleton<ClientCertificateValidator>();
 var certOptions = builder.Configuration.GetSection(ClientCertificateOptions.SectionName).Get<ClientCertificateOptions>()
                   ?? new ClientCertificateOptions();
 builder.Services.AddSingleton<BrandingService>();
+builder.Services.AddSingleton<ServerTlsInfo>();
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<DeploymentService>();
 builder.Services.AddScoped<AuditService>();

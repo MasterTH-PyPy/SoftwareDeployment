@@ -39,6 +39,7 @@ param(
     [Parameter(Mandatory = $true)] [string] $SetupPath,
     [Parameter(Mandatory = $true)] [string] $ServerUrl,
     [Parameter(Mandatory = $true)] [string] $EnrollmentKey,
+    [string] $Fingerprint,
     [string] $ServiceName = 'SoftwareDeploymentAgent',
     [switch] $Force
 )
@@ -83,6 +84,9 @@ $arguments = @(
     ('/SERVER="{0}"' -f $ServerUrl),
     ('/KEY="{0}"' -f $EnrollmentKey)
 )
+if ($Fingerprint) {
+    $arguments += ('/FINGERPRINT="{0}"' -f $Fingerprint)
+}
 
 try {
     $proc = Start-Process -FilePath $SetupPath -ArgumentList $arguments -Wait -PassThru

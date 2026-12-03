@@ -13,13 +13,28 @@ public sealed class DeploymentApiClient : IDisposable
 {
     private readonly HttpClient _http;
 
-    public DeploymentApiClient(string baseUrl, Guid? clientId = null, string? apiKey = null)
+    public DeploymentApiClient(string baseUrl, Guid? clientId = null, string? apiKey = null, string? pinnedSha256 = null)
     {
         // Present the computer certificate if the server asks for one (mTLS).
         // Without mTLS on the server it is never sent.
         var handler = new HttpClientHandler { ClientCertificateOptions = ClientCertificateOption.Manual };
         if (MachineCertificate.Find() is { } cert)
             handler.ClientCertificates.Add(cert);
+
+        // Optional certificate pinning: a normally-trusted chain is always accepted;
+        // additionally the one certificate whose SHA-256 fingerprint matches the pin
+        // is accepted even if the chain would otherwise fail (internal/self-signed
+        // cert). Without a pin, validation stays strict (OS trust store only).
+        string? pin = CertPinning.Normalize(pinnedSha256);
+        if (pin is not null)
+        {
+            handler.ServerCertificateCustomValidationCallback = (_, serverCert, _, errors) =>
+            {
+                if (errors == System.Net.Security.SslPolicyErrors.None) return true;
+                return serverCert is not null
+                    && string.Equals(CertPinning.Sha256(serverCert), pin, StringComparison.OrdinalIgnoreCase);
+            };
+        }
 
         _http = new HttpClient(handler, disposeHandler: true)
         {

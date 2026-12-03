@@ -11,7 +11,8 @@ namespace SoftwareDeployment.Client.Core;
 [SupportedOSPlatform("windows")]
 public static class AgentEnrollment
 {
-    public static async Task<(bool Ok, string? Error)> TryRegisterAsync(string? server, string? enrollmentKey)
+    public static async Task<(bool Ok, string? Error)> TryRegisterAsync(
+        string? server, string? enrollmentKey, string? pinnedSha256 = null)
     {
         if (string.IsNullOrWhiteSpace(server) || !server.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             return (false, "Die Server-URL muss mit https:// beginnen.");
@@ -29,7 +30,7 @@ public static class AgentEnrollment
                 EnrollmentKey = enrollmentKey,
             };
 
-            using var api = new DeploymentApiClient(server);
+            using var api = new DeploymentApiClient(server, pinnedSha256: pinnedSha256);
             ClientRegistrationResponse resp = await api.RegisterAsync(request);
 
             AgentConfigStore.SaveRegistration(server, resp.ClientId, resp.ApiKey);

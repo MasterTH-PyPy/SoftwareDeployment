@@ -18,6 +18,7 @@ public partial class MainForm : Form
 
         AgentConfig cfg = AgentConfigStore.Load();
         txtServer.Text = cfg.ServerBaseUrl;
+        txtFingerprint.Text = cfg.PinnedServerCertSha256 ?? "";
 
         _timer = new System.Windows.Forms.Timer { Interval = 3000 };
         _timer.Tick += (_, _) => { RefreshStatus(); RefreshPackages(); };
@@ -92,7 +93,7 @@ public partial class MainForm : Form
         {
             string apiKey = AgentConfigStore.GetApiKey(cfg)!;
             AgentState st = AgentStateStore.Load();
-            using var api = new DeploymentApiClient(cfg.ServerBaseUrl, cfg.ClientId, apiKey);
+            using var api = new DeploymentApiClient(cfg.ServerBaseUrl, cfg.ClientId, apiKey, cfg.PinnedServerCertSha256);
 
             var req = new PollRequest
             {
@@ -217,6 +218,7 @@ public partial class MainForm : Form
     {
         string url = txtServer.Text.Trim();
         string key = txtKey.Text.Trim();
+        string? pin = CertPinning.Normalize(txtFingerprint.Text);
 
         if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
@@ -228,6 +230,10 @@ public partial class MainForm : Form
             SetRegResult("Bitte den Installations-Key eingeben.", true);
             return;
         }
+
+        // Persist the pin (or clear it when the field is empty) before the TLS call,
+        // so the service uses the same trust decision on later polls.
+        AgentConfigStore.SavePin(pin);
 
         btnRegister.Enabled = false;
         SetRegResult("Registrierung läuft…", false);
@@ -242,7 +248,7 @@ public partial class MainForm : Form
                 EnrollmentKey = key,
             };
 
-            using var api = new DeploymentApiClient(url);
+            using var api = new DeploymentApiClient(url, pinnedSha256: pin);
             ClientRegistrationResponse resp = await api.RegisterAsync(request);
 
             AgentConfigStore.SaveRegistration(url, resp.ClientId, resp.ApiKey);
@@ -309,7 +315,7 @@ public partial class MainForm : Form
         try
         {
             string apiKey = AgentConfigStore.GetApiKey(cfg)!;
-            using var api = new DeploymentApiClient(cfg.ServerBaseUrl, cfg.ClientId, apiKey);
+            using var api = new DeploymentApiClient(cfg.ServerBaseUrl, cfg.ClientId, apiKey, cfg.PinnedServerCertSha256);
             _debugCatalog = await api.GetDebugCatalogAsync();
 
             cboDebugPackage.Items.Clear();
@@ -373,7 +379,7 @@ public partial class MainForm : Form
         try
         {
             string apiKey = AgentConfigStore.GetApiKey(cfg)!;
-            using var api = new DeploymentApiClient(cfg.ServerBaseUrl, cfg.ClientId, apiKey);
+            using var api = new DeploymentApiClient(cfg.ServerBaseUrl, cfg.ClientId, apiKey, cfg.PinnedServerCertSha256);
 
             DeploymentTaskDto task = await api.GetDebugTaskAsync(pkgItem.Package.PackageId, verItem.Version.Version);
             var runner = new InstallRunner(api);

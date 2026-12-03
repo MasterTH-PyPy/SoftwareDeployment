@@ -3,7 +3,7 @@
 ;   ISCC.exe /DSourceDir="..\..\staging\client" SoftwareDeployment.Client.iss
 
 #define AppName "Software Deployment Agent"
-#define AppVersion "0.1.0"
+#define AppVersion "0.2.0"
 #define Publisher "Software Deployment"
 #define ServiceName "SoftwareDeploymentAgent"
 #define ServiceExe "SoftwareDeployment.Agent.exe"
@@ -50,8 +50,9 @@ Filename: "{sys}\sc.exe"; \
   Parameters: "description {#ServiceName} ""Software Deployment Agent - holt und installiert zugewiesene Pakete."""; \
   Flags: runhidden
 ; Register with the server (enrollment key passed only as an argument, never stored in clear text).
+; The optional fingerprint pins the server certificate (internal/self-signed cert).
 Filename: "{app}\{#ServiceExe}"; \
-  Parameters: "register --server ""{code:GetServerUrl}"" --key ""{code:GetEnrollmentKey}"""; \
+  Parameters: "register --server ""{code:GetServerUrl}"" --key ""{code:GetEnrollmentKey}"" --fingerprint ""{code:GetFingerprint}"""; \
   Flags: runhidden; StatusMsg: "Registrierung am Server..."
 ; Start the service.
 Filename: "{sys}\sc.exe"; Parameters: "start {#ServiceName}"; Flags: runhidden; StatusMsg: "Dienst wird gestartet..."
@@ -81,6 +82,11 @@ begin
   Result := Trim(ExpandConstant('{param:KEY|}'));
 end;
 
+function ParamFingerprint(): String;
+begin
+  Result := Trim(ExpandConstant('{param:FINGERPRINT|}'));
+end;
+
 procedure InitializeWizard;
 var
   PreServer: String;
@@ -88,9 +94,10 @@ begin
   AgentPage := CreateInputQueryPage(wpSelectDir,
     'Server-Verbindung',
     'Verbindung zum Deployment-Server',
-    'Bitte die Server-URL (HTTPS) und den Installations-Key eingeben. Der Key steht im Server-Web-Interface unter Einstellungen.');
+    'Server-URL (HTTPS) und Installations-Key eingeben (beides im Server-Web-Interface unter Einstellungen). Der Fingerprint ist optional und nur noetig, wenn das Server-Zertifikat nicht oeffentlich vertrauenswuerdig ist (intern/self-signed).');
   AgentPage.Add('Server-URL (HTTPS):', False);
   AgentPage.Add('Installations-Key:', False);
+  AgentPage.Add('Server-Fingerprint (optional):', False);
 
   { Prefill from command-line parameters (used for both silent and attended rollout). }
   PreServer := ParamServer();
@@ -98,6 +105,12 @@ begin
     PreServer := 'https://';
   AgentPage.Values[0] := PreServer;
   AgentPage.Values[1] := ParamKey();
+  AgentPage.Values[2] := ParamFingerprint();
+end;
+
+function GetFingerprint(Param: String): String;
+begin
+  Result := Trim(AgentPage.Values[2]);
 end;
 
 function GetServerUrl(Param: String): String;
