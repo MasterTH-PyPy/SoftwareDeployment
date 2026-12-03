@@ -134,7 +134,23 @@
 </div>
 
 <div class="card">
-    <h2>Server-Zertifikat (Fingerprint)</h2>
+    <h2>Client-Verbindung &amp; Install-Befehl</h2>
+    <p class="muted">
+        Öffentliche HTTPS-Adresse, unter der die Clients diesen Server erreichen (IP oder
+        Hostname, mit Port). Wird gespeichert und für den Installationsbefehl verwendet.
+        Die Server-Bindung ändert sich dadurch nicht.
+    </p>
+    <div class="field">
+        <label>Öffentliche Server-URL (HTTPS)</label>
+        <input type="text" @bind="_publicBaseUrl" placeholder="https://deploy.example.local:8443" />
+    </div>
+    <button class="btn btn-primary" @onclick="SavePublicUrl">Speichern</button>
+    @if (_publicUrlSaved)
+    {
+        <div class="alert alert-success">Gespeichert.</div>
+    }
+
+    <h2 style="margin-top:1.5rem;">Server-Zertifikat (Fingerprint)</h2>
     <p class="muted">
         SHA-256-Fingerprint des Zertifikats, das dieser Server über HTTPS ausliefert. Nur nötig,
         wenn das Zertifikat nicht öffentlich vertrauenswürdig ist (intern/self-signed): dann tragen
@@ -152,8 +168,13 @@
         <div class="field">
             <div class="key-display">@_serverFingerprintDisplay</div>
         </div>
-        <p class="muted">Installationsbefehl für den Massenrollout (Server-URL anpassen):</p>
-        <div class="key-display">@_installCommand</div>
+    }
+
+    <p class="muted" style="margin-top:1rem;">Installationsbefehl für den Massenrollout:</p>
+    <div class="key-display">@_installCommand</div>
+    @if (string.IsNullOrEmpty(_publicBaseUrl))
+    {
+        <p class="muted">Tipp: Öffentliche Server-URL oben eintragen, dann steht sie hier fest drin.</p>
     }
 </div>
 
@@ -266,6 +287,8 @@
     private string _serverFingerprint = "";
     private string _serverFingerprintDisplay = "";
     private string _installCommand = "";
+    private string _publicBaseUrl = "";
+    private bool _publicUrlSaved;
     private bool _keyRegenerated;
 
     private bool _adEnabled;
@@ -285,6 +308,7 @@
         _agentVersion = s.AgentUpdateVersion ?? "";
         _agentUpdateEnabled = s.AgentUpdateEnabled;
         _enrollmentKey = await SettingsSvc.GetEnrollmentKeyAsync();
+        _publicBaseUrl = s.PublicBaseUrl ?? "";
         _serverFingerprint = await ServerTls.GetFingerprintSha256Async() ?? "";
         _serverFingerprintDisplay = string.IsNullOrEmpty(_serverFingerprint)
             ? "" : ServerTlsInfo.WithColons(_serverFingerprint);
@@ -424,8 +448,18 @@
 
     private string BuildInstallCommand()
     {
+        string server = string.IsNullOrWhiteSpace(_publicBaseUrl) ? "https://DEIN-SERVER:8443" : _publicBaseUrl.TrimEnd('/');
         string fp = string.IsNullOrEmpty(_serverFingerprint) ? "" : $" /FINGERPRINT=\"{_serverFingerprint}\"";
-        return $"SoftwareDeployment-Agent-Setup.exe /VERYSILENT /SERVER=\"https://DEIN-SERVER:8443\" /KEY=\"{_enrollmentKey}\"{fp}";
+        return $"SoftwareDeployment-Agent-Setup.exe /VERYSILENT /SERVER=\"{server}\" /KEY=\"{_enrollmentKey}\"{fp}";
+    }
+
+    private async Task SavePublicUrl()
+    {
+        _publicBaseUrl = await SettingsSvc.SavePublicBaseUrlAsync(_publicBaseUrl) ?? "";
+        _installCommand = BuildInstallCommand();
+        _publicUrlSaved = true;
+        await Audit.LogAsync("Öffentliche Server-URL gespeichert", null,
+            string.IsNullOrEmpty(_publicBaseUrl) ? "—" : _publicBaseUrl);
     }
 
     private async Task RegenerateKey()

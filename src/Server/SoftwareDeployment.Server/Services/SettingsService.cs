@@ -46,6 +46,33 @@ public sealed class SettingsService(
         branding.OrganizationName = s.OrganizationName; // reflect immediately in the UI
     }
 
+    /// <summary>
+    /// Stores the public HTTPS base URL clients connect to (host/IP + port) for the
+    /// install string. TLS is enforced: a bare host or an http:// URL is upgraded to
+    /// https://. Returns the normalized value (null when cleared).
+    /// </summary>
+    public async Task<string?> SavePublicBaseUrlAsync(string? baseUrl, CancellationToken ct = default)
+    {
+        string? normalized = NormalizeBaseUrl(baseUrl);
+        await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
+        SettingsEntity s = await EnsureAsync(db, ct);
+        s.PublicBaseUrl = normalized;
+        await db.SaveChangesAsync(ct);
+        return normalized;
+    }
+
+    /// <summary>Trims, drops a trailing slash, and forces an https:// scheme (no plaintext).</summary>
+    public static string? NormalizeBaseUrl(string? baseUrl)
+    {
+        string v = (baseUrl ?? string.Empty).Trim().TrimEnd('/');
+        if (v.Length == 0) return null;
+        if (v.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            v = "https://" + v["http://".Length..];
+        else if (!v.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            v = "https://" + v;
+        return v;
+    }
+
     // ---- Active Directory login -----------------------------------------
 
     public async Task SaveAdLoginAsync(
