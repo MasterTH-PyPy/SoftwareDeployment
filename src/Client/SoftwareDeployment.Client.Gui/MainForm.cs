@@ -23,6 +23,10 @@ public partial class MainForm : Form
         AttachCopyMenu(lvDebugSteps);
         AttachCopyMenu(lvPackages);
 
+        // White-label: window title from the assembly Product name (set per customer
+        // at build time via -p:Product / build-client.ps1 -ProductName).
+        Text = ResolveProductName();
+
         _timer = new System.Windows.Forms.Timer { Interval = 3000 };
         _timer.Tick += (_, _) => { RefreshStatus(); RefreshPackages(); };
 
@@ -519,6 +523,19 @@ public partial class MainForm : Form
         if (string.IsNullOrEmpty(text)) return;
         try { Clipboard.SetText(text); }
         catch { /* clipboard temporarily unavailable */ }
+    }
+
+    private static string ResolveProductName()
+    {
+        var asm = System.Reflection.Assembly.GetEntryAssembly();
+        if (asm is not null)
+        {
+            object[] attrs = asm.GetCustomAttributes(typeof(System.Reflection.AssemblyProductAttribute), false);
+            if (attrs.Length > 0 && attrs[0] is System.Reflection.AssemblyProductAttribute p
+                && !string.IsNullOrWhiteSpace(p.Product))
+                return p.Product;
+        }
+        return "Software Deployment Agent";
     }
 
     private static bool IsElevated()

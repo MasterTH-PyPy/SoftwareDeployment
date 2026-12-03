@@ -7,6 +7,9 @@
     <RootNamespace>SoftwareDeployment.Client.Gui</RootNamespace>
     <AssemblyName>SoftwareDeployment.Agent.Gui</AssemblyName>
     <Description>Deployment client GUI: registration, package overview and log.</Description>
+    <!-- Window title / product name. Override per customer at build time:
+         dotnet publish -p:Product="Kunde XY Agent"  (or build-client.ps1 -ProductName). -->
+    <Product Condition="'$(Product)' == ''">Software Deployment Agent</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

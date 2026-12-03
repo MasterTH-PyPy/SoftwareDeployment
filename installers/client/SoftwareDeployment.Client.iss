@@ -2,9 +2,15 @@
 ; Build with installers/build-client.ps1 (publishes the binaries first), or:
 ;   ISCC.exe /DSourceDir="..\..\staging\client" SoftwareDeployment.Client.iss
 
-#define AppName "Software Deployment Agent"
+; AppName/Publisher can be overridden per customer at build time:
+;   ISCC.exe /DAppName="Kunde XY Agent" /DPublisher="Kunde XY" ...
+#ifndef AppName
+  #define AppName "Software Deployment Agent"
+#endif
 #define AppVersion "0.2.0"
-#define Publisher "Software Deployment"
+#ifndef Publisher
+  #define Publisher "Software Deployment"
+#endif
 #define ServiceName "SoftwareDeploymentAgent"
 #define ServiceExe "SoftwareDeployment.Agent.exe"
 #define GuiExe "SoftwareDeployment.Agent.Gui.exe"
