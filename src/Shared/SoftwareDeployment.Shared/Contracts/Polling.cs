@@ -131,6 +131,12 @@ public sealed class DeploymentTaskDto
     public List<DeploymentStepDto> Steps { get; set; } = new();
 
     /// <summary>
+    /// Sender/title shown on any step's <see cref="DeploymentStepDto.UserNotice"/>
+    /// dialog (e.g. "EDV Stadt Pfungstadt"). Server-configured; same for all tasks.
+    /// </summary>
+    public string? NoticeSender { get; set; }
+
+    /// <summary>
     /// True only for a task built by <c>DeploymentService.BuildDebugTaskAsync</c>
     /// for the agent GUI's "Debug-Lauf": the client must then download the
     /// payload/step payloads via the debug-payload endpoints (no assignment
@@ -216,4 +222,12 @@ public sealed class DeploymentStepDto
     /// "probably fine") and notes this in the step's part of the report.
     /// </summary>
     public int TimeoutSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// Optional message shown to the logged-on user before this step runs (e.g.
+    /// "Gleich erscheint ein Fenster, bitte auf 'Zulassen' klicken"). Displayed as a
+    /// branded dialog (title = the task's <see cref="DeploymentTaskDto.NoticeSender"/>)
+    /// in the interactive session. Empty = no notice.
+    /// </summary>
+    public string? UserNotice { get; set; }
 }
