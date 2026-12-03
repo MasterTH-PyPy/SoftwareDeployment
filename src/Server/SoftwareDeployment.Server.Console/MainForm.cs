@@ -151,11 +151,35 @@ public partial class MainForm : Form
             Log("FEHLER: Kennwörter stimmen nicht überein.");
             return;
         }
+        string password = txtAdminPw.Text;
         try
         {
-            string path = SecretsWriter.SetAdminPassword(ServerDir, txtAdminPw.Text);
+            // 1) Bootstrap-Datei immer schreiben: greift beim Start, auch bei frischer
+            //    DB oder wenn der Dienst noch nie lief.
+            string path = SecretsWriter.SetAdminPassword(ServerDir, password);
+            Log($"OK: Bootstrap-Datei geschrieben ({path}).");
+
+            // 2) Zusätzlich direkt in die DB schreiben, damit es ohne Neustart sofort gilt.
+            (AdminPasswordDb.Result result, string message, string? dbPath) =
+                AdminPasswordDb.SetAdminPassword(ServerDir, password);
+            switch (result)
+            {
+                case AdminPasswordDb.Result.Updated:
+                case AdminPasswordDb.Result.Created:
+                    Log($"OK: {message} (DB: {dbPath}) – sofort gültig, kein Neustart nötig. Benutzer: admin.");
+                    break;
+                case AdminPasswordDb.Result.DbNotInitialized:
+                    Log("Hinweis: Keine initialisierte DB gefunden – Kennwort greift beim nächsten Dienststart über die Bootstrap-Datei.");
+                    break;
+                case AdminPasswordDb.Result.Locked:
+                    Log("Hinweis: DB gesperrt (Dienst aktiv). Bootstrap-Datei greift beim nächsten Neustart; für sofortige Wirkung Dienst stoppen und erneut setzen.");
+                    break;
+                default:
+                    Log($"Hinweis: Direkter DB-Schreibzugriff fehlgeschlagen ({message}). Bootstrap-Datei greift beim nächsten Neustart.");
+                    break;
+            }
+
             txtAdminPw.Text = txtAdminPw2.Text = "";
-            Log($"OK: Admin-Kennwort hinterlegt ({path}). Dienst neu starten, damit es greift.");
         }
         catch (Exception ex)
         {
