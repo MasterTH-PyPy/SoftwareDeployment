@@ -13,10 +13,16 @@
 
 .PARAMETER Configuration
   Build configuration (default: Release).
+
+.PARAMETER IsccPath
+  Expliziter Pfad zu ISCC.exe (Inno Setup Compiler). Hat Vorrang vor PATH und
+  den Standard-Installationsverzeichnissen - nutzbar fuer portable Installationen
+  oder abweichende Pfade.
 #>
 param(
     [switch]$SelfContained,
-    [string]$Configuration = "Release"
+    [string]$Configuration = "Release",
+    [string]$IsccPath
 )
 
 $ErrorActionPreference = "Stop"
@@ -37,17 +43,28 @@ dotnet publish $service -c $Configuration @scArgs -o $staging
 Write-Host "==> Publishing GUI (into same folder)..." -ForegroundColor Cyan
 dotnet publish $gui -c $Configuration @scArgs -o $staging
 
-$iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-if (-not $iscc) {
-    $candidates = @(
-        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-        "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
-    )
-    $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+# Find ISCC (Inno Setup Compiler): explicit -IsccPath wins, then PATH, then default dirs.
+$iscc = $null
+if ($IsccPath) {
+    if (-not (Test-Path $IsccPath)) {
+        throw "ISCC.exe wurde unter dem angegebenen -IsccPath nicht gefunden: $IsccPath"
+    }
+    $iscc = $IsccPath
+}
+else {
+    $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+    if ($cmd) { $iscc = $cmd.Source }
+    if (-not $iscc) {
+        $candidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+        )
+        $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    }
 }
 if (-not $iscc) {
-    Write-Warning "ISCC.exe (Inno Setup 6) not found. Binaries are staged at: $staging"
-    Write-Warning "Install Inno Setup 6 and run: ISCC.exe /DSourceDir=`"$staging`" `"$iss`""
+    Write-Warning "ISCC.exe (Inno Setup 6) nicht gefunden. Binaries liegen unter: $staging"
+    Write-Warning "Inno Setup 6 installieren, -IsccPath angeben, oder manuell: ISCC.exe /DSourceDir=`"$staging`" `"$iss`""
     return
 }
 
