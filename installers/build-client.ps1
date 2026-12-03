@@ -25,6 +25,14 @@
   Kundenspezifische .ico, die als Anwendungssymbol in die Exen (Agent + GUI) und
   als Installer-Symbol gebrannt wird. Ohne Angabe bleibt das Standardsymbol.
 
+.PARAMETER ProductName
+  Kundenspezifischer Produktname (White-Label). Setzt den Fenstertitel der
+  Agent-GUI und den Installer-/Uninstall-Namen. Ohne Angabe: "Software Deployment Agent".
+
+.PARAMETER Publisher
+  Kundenspezifischer Herausgeber fuer den Installer (Eigenschaften/Programme &
+  Features). Ohne Angabe bleibt der Standardwert.
+
 .PARAMETER Zip
   Erzeugt zusaetzlich die Agent-Update-Payload installers\client\Output\agent-<version>.zip
   (Inhalt von staging\client im Zip-Root) samt SHA-256 fuer den Upload im Web-Admin.
@@ -34,6 +42,8 @@ param(
     [string]$Configuration = "Release",
     [string]$IsccPath,
     [string]$IconPath,
+    [string]$ProductName,
+    [string]$Publisher,
     [switch]$Zip
 )
 
@@ -65,16 +75,28 @@ if ($IconPath) {
     Write-Host "==> Kundensymbol: $iconFull" -ForegroundColor Cyan
 }
 
+# Optional white-label product name / publisher.
+$brandArgs = @()
+$setupBrandDef = @()
+if ($ProductName) {
+    $brandArgs += "-p:Product=$ProductName"
+    $setupBrandDef += "/DAppName=$ProductName"
+    Write-Host "==> Produktname: $ProductName" -ForegroundColor Cyan
+}
+if ($Publisher) {
+    $setupBrandDef += "/DPublisher=$Publisher"
+}
+
 if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
 New-Item -ItemType Directory -Path $staging | Out-Null
 
 $scArgs = @("-r", "win-x64", "--self-contained", $(if ($SelfContained) { "true" } else { "false" }))
 
 Write-Host "==> Publishing agent service..." -ForegroundColor Cyan
-dotnet publish $service -c $Configuration @scArgs @iconArgs -o $staging
+dotnet publish $service -c $Configuration @scArgs @iconArgs @brandArgs -o $staging
 
 Write-Host "==> Publishing GUI (into same folder)..." -ForegroundColor Cyan
-dotnet publish $gui -c $Configuration @scArgs @iconArgs -o $staging
+dotnet publish $gui -c $Configuration @scArgs @iconArgs @brandArgs -o $staging
 
 # Optional: agent self-update payload (works even without Inno Setup installed).
 if ($Zip) {
@@ -117,6 +139,6 @@ if (-not $iscc) {
 }
 
 Write-Host "==> Compiling installer..." -ForegroundColor Cyan
-& $iscc "/DSourceDir=$staging" @setupIconDef $iss
+& $iscc "/DSourceDir=$staging" @setupIconDef @setupBrandDef $iss
 
 Write-Host "==> Done. Installer in installers\client\Output." -ForegroundColor Green
