@@ -29,6 +29,12 @@ ArchitecturesInstallIn64BitMode=x64
 ArchitecturesAllowed=x64compatible
 WizardStyle=modern
 UninstallDisplayName={#AppName}
+; Uninstall entry uses the (optionally branded) GUI exe icon.
+UninstallDisplayIcon={app}\{#GuiExe}
+; Optional customer setup icon: build-client.ps1 -IconPath passes /DSetupIcon=<file>.
+#ifdef SetupIcon
+SetupIconFile={#SetupIcon}
+#endif
 
 [Languages]
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"
