@@ -434,6 +434,13 @@ public sealed class SettingsEntity
     /// <summary>Last bootstrap-secrets revision applied, so we re-seed only on change.</summary>
     public int AppliedSecretsRevision { get; set; }
 
+    /// <summary>
+    /// Public HTTPS base URL (host/IP + port) that clients should connect to, e.g.
+    /// https://deploy.example.local:8443. Persisted so the admin UI can build a
+    /// ready-to-use install string. Does not affect how the server binds.
+    /// </summary>
+    public string? PublicBaseUrl { get; set; }
+
     // ---- Active Directory login ----
     /// <summary>When true, users may log in with their AD credentials.</summary>
     public bool AdLoginEnabled { get; set; }

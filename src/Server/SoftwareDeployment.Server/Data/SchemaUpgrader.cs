@@ -38,6 +38,7 @@ public static class SchemaUpgrader
         ("Settings", "AdLoginEnabled", "INTEGER NOT NULL DEFAULT 0"),
         ("Settings", "AdAdminGroup", "TEXT"),
         ("Settings", "SuperAdminLogins", "TEXT"),
+        ("Settings", "PublicBaseUrl", "TEXT"),
         ("Users", "SecurityStamp", "TEXT"),
         ("Packages", "DependsOnPackageIds", "TEXT"),
         ("Packages", "WindowStart", "TEXT"),
