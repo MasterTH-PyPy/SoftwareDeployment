@@ -146,7 +146,8 @@ public sealed class PollingWorker : BackgroundService
             if (!string.IsNullOrEmpty(pendingKey))
             {
                 AgentLog.Info("Ausstehende Registrierung wird nachgeholt ...");
-                (bool ok, string? error) = await AgentEnrollment.TryRegisterAsync(cfg.ServerBaseUrl, pendingKey);
+                (bool ok, string? error) = await AgentEnrollment.TryRegisterAsync(
+                    cfg.ServerBaseUrl, pendingKey, cfg.PinnedServerCertSha256);
                 if (ok)
                 {
                     AgentLog.Info("Registrierung erfolgreich nachgeholt.");
@@ -174,7 +175,7 @@ public sealed class PollingWorker : BackgroundService
         }
 
         string apiKey = AgentConfigStore.GetApiKey(cfg)!;
-        using var api = new DeploymentApiClient(cfg.ServerBaseUrl, cfg.ClientId, apiKey);
+        using var api = new DeploymentApiClient(cfg.ServerBaseUrl, cfg.ClientId, apiKey, cfg.PinnedServerCertSha256);
 
         AgentState state = AgentStateStore.Load();
 

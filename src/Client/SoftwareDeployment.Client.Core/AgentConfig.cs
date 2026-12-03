@@ -19,6 +19,13 @@ public sealed class AgentConfig
     /// </summary>
     public string? PendingEnrollmentKeyProtected { get; set; }
 
+    /// <summary>
+    /// Optional pinned server-certificate SHA-256 fingerprint (uppercase hex, no
+    /// separators). When set, the agent additionally trusts exactly that certificate
+    /// even if it is not in the OS trust store (internal/self-signed server cert).
+    /// </summary>
+    public string? PinnedServerCertSha256 { get; set; }
+
     public bool IsRegistered => ClientId is not null && !string.IsNullOrEmpty(ApiKeyProtected);
 
     /// <summary>A server URL and enrollment key are stored but registration is not done yet.</summary>
@@ -66,11 +73,21 @@ public static class AgentConfigStore
     /// Store server URL + enrollment key (DPAPI-protected) so the service can finish
     /// enrolling later if the server was unreachable at install time.
     /// </summary>
-    public static void SavePendingEnrollment(string serverBaseUrl, string enrollmentKeyPlain)
+    public static void SavePendingEnrollment(string serverBaseUrl, string enrollmentKeyPlain, string? pinnedSha256 = null)
     {
         var cfg = Load();
         cfg.ServerBaseUrl = serverBaseUrl.TrimEnd('/');
         cfg.PendingEnrollmentKeyProtected = Dpapi.Protect(enrollmentKeyPlain);
+        string? pin = CertPinning.Normalize(pinnedSha256);
+        if (pin is not null) cfg.PinnedServerCertSha256 = pin;
+        Save(cfg);
+    }
+
+    /// <summary>Stores (or clears, when empty) the pinned server-certificate fingerprint.</summary>
+    public static void SavePin(string? pinnedSha256)
+    {
+        var cfg = Load();
+        cfg.PinnedServerCertSha256 = CertPinning.Normalize(pinnedSha256);
         Save(cfg);
     }
 

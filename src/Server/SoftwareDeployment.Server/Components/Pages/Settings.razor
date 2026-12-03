@@ -9,6 +9,7 @@
 @inject UploadSessionStore Uploads
 @inject Microsoft.Extensions.Options.IOptions<ServerOptions> Options
 @inject AuditService Audit
+@inject ServerTlsInfo ServerTls
 
 <h1>Einstellungen</h1>
 
@@ -133,6 +134,30 @@
 </div>
 
 <div class="card">
+    <h2>Server-Zertifikat (Fingerprint)</h2>
+    <p class="muted">
+        SHA-256-Fingerprint des Zertifikats, das dieser Server über HTTPS ausliefert. Nur nötig,
+        wenn das Zertifikat nicht öffentlich vertrauenswürdig ist (intern/self-signed): dann tragen
+        die Clients diesen Fingerprint bei der Installation ein, um genau dieses Zertifikat zu
+        vertrauen – ohne die TLS-Prüfung abzuschalten.
+    </p>
+    @if (string.IsNullOrEmpty(_serverFingerprint))
+    {
+        <div class="alert alert-warning">
+            Fingerprint konnte nicht ermittelt werden (kein erreichbarer HTTPS-Endpunkt).
+        </div>
+    }
+    else
+    {
+        <div class="field">
+            <div class="key-display">@_serverFingerprintDisplay</div>
+        </div>
+        <p class="muted">Installationsbefehl für den Massenrollout (Server-URL anpassen):</p>
+        <div class="key-display">@_installCommand</div>
+    }
+</div>
+
+<div class="card">
     <h2>Active-Directory-Anmeldung</h2>
     <p class="muted">
         Erlaubt die Anmeldung mit Domänen-Konten. Mitglieder der Admin-Gruppe (auch
@@ -238,6 +263,9 @@
     private string? _agentMsg;
 
     private string _enrollmentKey = "";
+    private string _serverFingerprint = "";
+    private string _serverFingerprintDisplay = "";
+    private string _installCommand = "";
     private bool _keyRegenerated;
 
     private bool _adEnabled;
@@ -257,6 +285,10 @@
         _agentVersion = s.AgentUpdateVersion ?? "";
         _agentUpdateEnabled = s.AgentUpdateEnabled;
         _enrollmentKey = await SettingsSvc.GetEnrollmentKeyAsync();
+        _serverFingerprint = await ServerTls.GetFingerprintSha256Async() ?? "";
+        _serverFingerprintDisplay = string.IsNullOrEmpty(_serverFingerprint)
+            ? "" : ServerTlsInfo.WithColons(_serverFingerprint);
+        _installCommand = BuildInstallCommand();
         _adEnabled = s.AdLoginEnabled;
         _adAdminGroup = s.AdAdminGroup ?? "";
         _superAdminLogins = s.SuperAdminLogins ?? "";
@@ -390,9 +422,16 @@
                   "<input type=\"text\" value=\"Beispiel\"></div>" +
               "</div></main></div></div></body></html>";
 
+    private string BuildInstallCommand()
+    {
+        string fp = string.IsNullOrEmpty(_serverFingerprint) ? "" : $" /FINGERPRINT=\"{_serverFingerprint}\"";
+        return $"SoftwareDeployment-Agent-Setup.exe /VERYSILENT /SERVER=\"https://DEIN-SERVER:8443\" /KEY=\"{_enrollmentKey}\"{fp}";
+    }
+
     private async Task RegenerateKey()
     {
         _enrollmentKey = await SettingsSvc.RegenerateEnrollmentKeyAsync();
+        _installCommand = BuildInstallCommand();
         _keyRegenerated = true;
         await Audit.LogAsync("Installationsschlüssel neu erzeugt");
     }

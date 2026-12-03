@@ -17,10 +17,11 @@ public static class RegisterCommand
     {
         string? server = GetArg(args, "--server");
         string? key = GetArg(args, "--key");
+        string? fingerprint = GetArg(args, "--fingerprint") ?? GetArg(args, "--server-fingerprint");
 
         if (string.IsNullOrWhiteSpace(server) || string.IsNullOrWhiteSpace(key))
         {
-            Console.Error.WriteLine("Verwendung: register --server <https-url> --key <enrollment-key>");
+            Console.Error.WriteLine("Verwendung: register --server <https-url> --key <enrollment-key> [--fingerprint <sha256>]");
             return 2;
         }
         if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
@@ -32,9 +33,10 @@ public static class RegisterCommand
         // Persist the enrollment intent first so the service can retry even if the
         // immediate attempt below fails (unattended rollout must not depend on the
         // server being reachable at install time).
+        string? pin = CertPinning.Normalize(fingerprint);
         try
         {
-            AgentConfigStore.SavePendingEnrollment(server, key);
+            AgentConfigStore.SavePendingEnrollment(server, key, pin);
         }
         catch (Exception ex)
         {
@@ -43,7 +45,7 @@ public static class RegisterCommand
             return 1;
         }
 
-        (bool ok, string? error) = await AgentEnrollment.TryRegisterAsync(server, key);
+        (bool ok, string? error) = await AgentEnrollment.TryRegisterAsync(server, key, pin);
         if (ok)
         {
             Console.WriteLine("Registrierung erfolgreich.");

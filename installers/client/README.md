@@ -34,9 +34,17 @@ Für die Verteilung auf alle PCs lässt sich das Setup ohne Benutzerinteraktion
 ausführen. Server-URL und Enrollment-Key werden als Parameter übergeben:
 
 ```bat
-SoftwareDeployment-Agent-Setup-0.1.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART ^
-  /SERVER="https://deploy.example.local" /KEY="ABCD-1234-..."
+SoftwareDeployment-Agent-Setup-0.2.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART ^
+  /SERVER="https://deploy.example.local" /KEY="ABCD-1234-..." ^
+  /FINGERPRINT="AABBCC...."
 ```
+
+`/FINGERPRINT=` ist **optional** und nur nötig, wenn das Server-Zertifikat nicht
+öffentlich vertrauenswürdig ist (intern/self-signed). Der Agent vertraut dann
+*zusätzlich* genau diesem einen Zertifikat (SHA-256-Pinning) – die TLS-Prüfung
+bleibt ansonsten strikt. Den Fingerprint zeigt das Server-Web-Interface unter
+*Einstellungen → Server-Zertifikat*. Öffentlich vertrauenswürdige Zertifikate
+(inkl. mTLS-Maschinenzertifikate) brauchen den Parameter nicht.
 
 Die Werte werden **DPAPI-verschlüsselt** als *ausstehende Registrierung*
 gespeichert. Ist der Server zum Installationszeitpunkt nicht erreichbar (Rollout
@@ -58,9 +66,10 @@ automatisch; ohne Parameter wird wie bisher interaktiv gefragt.
 
    ```
    -ExecutionPolicy Bypass -File \\srv\deploy$\Deploy-Agent.ps1
-     -SetupPath "\\srv\deploy$\SoftwareDeployment-Agent-Setup-0.1.0.exe"
+     -SetupPath "\\srv\deploy$\SoftwareDeployment-Agent-Setup-0.2.0.exe"
      -ServerUrl "https://deploy.example.local"
      -EnrollmentKey "ABCD-1234-..."
+     -Fingerprint "AABBCC...."   # optional, nur bei internem/self-signed Zertifikat
    ```
 
 Das Skript läuft im **SYSTEM**-Kontext, ist idempotent (überspringt vorhandene

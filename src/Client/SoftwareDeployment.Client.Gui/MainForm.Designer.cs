@@ -46,6 +46,8 @@ partial class MainForm
     private System.Windows.Forms.TextBox txtServer;
     private System.Windows.Forms.Label lblKey;
     private System.Windows.Forms.TextBox txtKey;
+    private System.Windows.Forms.Label lblFingerprint;
+    private System.Windows.Forms.TextBox txtFingerprint;
     private System.Windows.Forms.Button btnRegister;
     private System.Windows.Forms.Label lblRegResult;
     private System.Windows.Forms.Label lblConfigInfo;
@@ -95,6 +97,8 @@ partial class MainForm
         this.txtServer = new System.Windows.Forms.TextBox();
         this.lblKey = new System.Windows.Forms.Label();
         this.txtKey = new System.Windows.Forms.TextBox();
+        this.lblFingerprint = new System.Windows.Forms.Label();
+        this.txtFingerprint = new System.Windows.Forms.TextBox();
         this.btnRegister = new System.Windows.Forms.Button();
         this.lblRegResult = new System.Windows.Forms.Label();
         this.lblConfigInfo = new System.Windows.Forms.Label();
@@ -392,6 +396,8 @@ partial class MainForm
         this.tabConfig.Controls.Add(this.lblConfigInfo);
         this.tabConfig.Controls.Add(this.lblRegResult);
         this.tabConfig.Controls.Add(this.btnRegister);
+        this.tabConfig.Controls.Add(this.txtFingerprint);
+        this.tabConfig.Controls.Add(this.lblFingerprint);
         this.tabConfig.Controls.Add(this.txtKey);
         this.tabConfig.Controls.Add(this.lblKey);
         this.tabConfig.Controls.Add(this.txtServer);
@@ -437,12 +443,29 @@ partial class MainForm
         this.txtKey.Size = new System.Drawing.Size(440, 23);
         this.txtKey.TabIndex = 3;
         //
+        // lblFingerprint
+        //
+        this.lblFingerprint.AutoSize = true;
+        this.lblFingerprint.Location = new System.Drawing.Point(14, 93);
+        this.lblFingerprint.Name = "lblFingerprint";
+        this.lblFingerprint.Size = new System.Drawing.Size(170, 15);
+        this.lblFingerprint.TabIndex = 4;
+        this.lblFingerprint.Text = "Server-Fingerprint (optional):";
+        //
+        // txtFingerprint
+        //
+        this.txtFingerprint.Location = new System.Drawing.Point(200, 90);
+        this.txtFingerprint.Name = "txtFingerprint";
+        this.txtFingerprint.PlaceholderText = "SHA-256, z. B. AB:CD:… (leer = nur vertraute Zertifikate)";
+        this.txtFingerprint.Size = new System.Drawing.Size(440, 23);
+        this.txtFingerprint.TabIndex = 5;
+        //
         // btnRegister
         //
-        this.btnRegister.Location = new System.Drawing.Point(200, 90);
+        this.btnRegister.Location = new System.Drawing.Point(200, 126);
         this.btnRegister.Name = "btnRegister";
         this.btnRegister.Size = new System.Drawing.Size(160, 32);
-        this.btnRegister.TabIndex = 4;
+        this.btnRegister.TabIndex = 6;
         this.btnRegister.Text = "Registrieren";
         this.btnRegister.UseVisualStyleBackColor = true;
         this.btnRegister.Click += new System.EventHandler(this.BtnRegister_Click);
@@ -450,18 +473,18 @@ partial class MainForm
         // lblRegResult
         //
         this.lblRegResult.AutoSize = true;
-        this.lblRegResult.Location = new System.Drawing.Point(14, 140);
+        this.lblRegResult.Location = new System.Drawing.Point(14, 176);
         this.lblRegResult.Name = "lblRegResult";
         this.lblRegResult.Size = new System.Drawing.Size(0, 15);
-        this.lblRegResult.TabIndex = 5;
+        this.lblRegResult.TabIndex = 7;
         //
         // lblConfigInfo
         //
         this.lblConfigInfo.AutoSize = true;
-        this.lblConfigInfo.Location = new System.Drawing.Point(14, 180);
+        this.lblConfigInfo.Location = new System.Drawing.Point(14, 216);
         this.lblConfigInfo.Name = "lblConfigInfo";
         this.lblConfigInfo.Size = new System.Drawing.Size(0, 15);
-        this.lblConfigInfo.TabIndex = 6;
+        this.lblConfigInfo.TabIndex = 8;
         //
         // MainForm
         //
