@@ -20,6 +20,9 @@ public partial class MainForm : Form
         txtServer.Text = cfg.ServerBaseUrl;
         txtFingerprint.Text = cfg.PinnedServerCertSha256 ?? "";
 
+        AttachCopyMenu(lvDebugSteps);
+        AttachCopyMenu(lvPackages);
+
         _timer = new System.Windows.Forms.Timer { Interval = 3000 };
         _timer.Tick += (_, _) => { RefreshStatus(); RefreshPackages(); };
 
@@ -453,6 +456,69 @@ public partial class MainForm : Form
     {
         lblDebugResult.ForeColor = error ? Color.FromArgb(185, 28, 28) : Color.FromArgb(22, 128, 60);
         lblDebugResult.Text = message;
+    }
+
+    // ---- copyable list entries -------------------------------------------
+    // The "Meldung" column is often truncated on screen but the full text lives
+    // in the sub-item, so copy makes the complete message/path available.
+    private void AttachCopyMenu(ListView lv)
+    {
+        lv.FullRowSelect = true;
+
+        var menu = new ContextMenuStrip();
+        var copyMsg = new ToolStripMenuItem("Meldung kopieren");
+        copyMsg.Click += (_, _) => CopyColumn(lv, "Meldung");
+        var copyRow = new ToolStripMenuItem("Ganze Zeile kopieren");
+        copyRow.Click += (_, _) => CopyRow(lv);
+        menu.Items.Add(copyMsg);
+        menu.Items.Add(copyRow);
+        lv.ContextMenuStrip = menu;
+
+        lv.KeyDown += (_, e) =>
+        {
+            if (e.Control && e.KeyCode == Keys.C)
+            {
+                CopyRow(lv);
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+        };
+    }
+
+    private static void CopyColumn(ListView lv, string header)
+    {
+        if (lv.SelectedItems.Count == 0) return;
+
+        int col = -1;
+        for (int i = 0; i < lv.Columns.Count; i++)
+            if (string.Equals(lv.Columns[i].Text, header, StringComparison.OrdinalIgnoreCase)) { col = i; break; }
+        if (col < 0) return;
+
+        var sb = new System.Text.StringBuilder();
+        foreach (ListViewItem it in lv.SelectedItems)
+            if (col < it.SubItems.Count) sb.AppendLine(it.SubItems[col].Text);
+        SetClipboard(sb.ToString().TrimEnd());
+    }
+
+    private static void CopyRow(ListView lv)
+    {
+        if (lv.SelectedItems.Count == 0) return;
+
+        var sb = new System.Text.StringBuilder();
+        foreach (ListViewItem it in lv.SelectedItems)
+        {
+            var parts = new List<string>();
+            foreach (ListViewItem.ListViewSubItem si in it.SubItems) parts.Add(si.Text);
+            sb.AppendLine(string.Join("\t", parts));
+        }
+        SetClipboard(sb.ToString().TrimEnd());
+    }
+
+    private static void SetClipboard(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        try { Clipboard.SetText(text); }
+        catch { /* clipboard temporarily unavailable */ }
     }
 
     private static bool IsElevated()
