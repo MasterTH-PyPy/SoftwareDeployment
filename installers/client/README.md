@@ -17,10 +17,22 @@ installers/build-client.ps1
 
 # oder self-contained (Runtime gebündelt)
 installers/build-client.ps1 -SelfContained
+
+# kundenspezifisches Symbol in Exen + Setup brennen, dazu Update-Zip erzeugen
+installers/build-client.ps1 -IconPath C:\Brand\kunde.ico -Zip
 ```
 
 Voraussetzung: Inno Setup 6 (`ISCC.exe`). Das Setup landet in
 `installers/client/Output`.
+
+Schalter:
+- `-IconPath <datei.ico>` – brennt das Symbol per `ApplicationIcon` in `SoftwareDeployment.Agent.exe`
+  und die GUI sowie als Installer-Symbol ein (kundenspezifisches Branding).
+- `-Zip` – packt zusätzlich `installers/client/Output/agent-<version>.zip` (Agent-Self-Update-Payload,
+  Inhalt im Zip-Root) und zeigt die SHA-256. Diese Datei lädst du im Web-Admin unter
+  *Einstellungen → Agent-Update* hoch, Zielversion = die gebaute Version.
+- `-IsccPath <ISCC.exe>` – falls Inno Setup nicht im Standardpfad/PATH liegt.
+- `-SelfContained` – bündelt die .NET-Runtime (kein Runtime-Prereq am Client).
 
 ## Danach
 
