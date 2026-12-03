@@ -39,6 +39,8 @@ public static class SchemaUpgrader
         ("Settings", "AdAdminGroup", "TEXT"),
         ("Settings", "SuperAdminLogins", "TEXT"),
         ("Settings", "PublicBaseUrl", "TEXT"),
+        ("Settings", "NoticeSender", "TEXT"),
+        ("PackageSteps", "UserNotice", "TEXT"),
         ("Users", "SecurityStamp", "TEXT"),
         ("Packages", "DependsOnPackageIds", "TEXT"),
         ("Packages", "WindowStart", "TEXT"),

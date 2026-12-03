@@ -295,6 +295,16 @@ public sealed class InstallRunner(DeploymentApiClient api)
                     Phase = phase, ExitCode = exitCode, Message = message,
                 });
 
+            // Optional: warn the logged-on user before the step runs (e.g. a window
+            // they have to click "Zulassen" on). Branded with the server-configured
+            // sender; never fails the step.
+            if (!string.IsNullOrWhiteSpace(step.UserNotice))
+            {
+                AgentLog.Info($"Benutzer-Hinweis vor Step {step.StepOrder} '{step.Name}'.");
+                try { UserSessionNotice.Show(task.NoticeSender, step.UserNotice); }
+                catch (Exception ex) { AgentLog.Warn("Benutzer-Hinweis fehlgeschlagen: " + ex.Message); }
+            }
+
             string commandPath;
             string stepWorkDir = workDir;
 

@@ -668,6 +668,12 @@ else
                                                         <span class="muted" style="font-size:.8rem;">Läuft die Zeit ab, macht der Agent trotzdem weiter.</span>
                                                     </div>
                                                 </div>
+                                                <div class="field">
+                                                    <label>Benutzer-Hinweis vor diesem Step (optional)</label>
+                                                    <textarea rows="2" style="width:100%;" @bind="_stepUserNotice"
+                                                              placeholder="z. B. Gleich erscheint ein Fenster – bitte auf 'Zulassen' klicken."></textarea>
+                                                    <span class="muted" style="font-size:.8rem;">Wird dem angemeldeten Benutzer als Fenster angezeigt, bevor der Step läuft. Leer = kein Hinweis.</span>
+                                                </div>
                                                 <div class="actions">
                                                     <button class="btn btn-primary btn-sm" @onclick="() => SaveStep(v.Id)">Speichern</button>
                                                     <button class="btn btn-sm" @onclick="CancelStepEdit">Abbrechen</button>
@@ -891,6 +897,7 @@ else
     private string _stepCheckSuccessExitCodes = "0";
     private int _stepCheckPollSeconds = 5;
     private int _stepTimeoutSeconds = 60;
+    private string _stepUserNotice = "";
     private bool _stepPayloadIsArchive;
     private string _stepInlineScript = "";
     private ChunkedFileInput? _stepFileInput;
@@ -1662,6 +1669,7 @@ else
         _stepCheckSuccessExitCodes = "0";
         _stepCheckPollSeconds = 5;
         _stepTimeoutSeconds = 60;
+        _stepUserNotice = "";
         _stepPayloadIsArchive = false;
         _stepInlineScript = "";
         _stepUploadId = null;
@@ -1686,6 +1694,7 @@ else
         _stepCheckSuccessExitCodes = s.CompletionCheckSuccessExitCodes;
         _stepCheckPollSeconds = s.CompletionCheckPollIntervalSeconds > 0 ? s.CompletionCheckPollIntervalSeconds : 5;
         _stepTimeoutSeconds = s.TimeoutSeconds > 0 ? s.TimeoutSeconds : 60;
+        _stepUserNotice = s.UserNotice ?? "";
         _stepPayloadIsArchive = s.PayloadIsArchive;
         _stepUploadId = null;
         _stepHasExistingPayload = s.SourceType != StepSourceType.ArchiveFile && !string.IsNullOrEmpty(s.PayloadStoredName);
@@ -1826,6 +1835,7 @@ else
                 CompletionCheckSuccessExitCodes = checkSuccessExitCodes,
                 CompletionCheckPollIntervalSeconds = pollSeconds,
                 TimeoutSeconds = timeoutSeconds,
+                UserNotice = string.IsNullOrWhiteSpace(_stepUserNotice) ? null : _stepUserNotice.Trim(),
             });
             await db.SaveChangesAsync();
             await Audit.LogAsync("Step hinzugefügt", _package?.Name, $"Version {version.Version}: {name}");
@@ -1845,6 +1855,7 @@ else
             s.CompletionCheckSuccessExitCodes = checkSuccessExitCodes;
             s.CompletionCheckPollIntervalSeconds = pollSeconds;
             s.TimeoutSeconds = timeoutSeconds;
+            s.UserNotice = string.IsNullOrWhiteSpace(_stepUserNotice) ? null : _stepUserNotice.Trim();
 
             if (!string.IsNullOrEmpty(s.PayloadStoredName) && (sourceType == StepSourceType.ArchiveFile || newPayload is not null))
                 oldStoredNameToDelete = s.PayloadStoredName;

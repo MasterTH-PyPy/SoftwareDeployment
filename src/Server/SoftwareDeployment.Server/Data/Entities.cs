@@ -226,6 +226,12 @@ public sealed class PackageStepEntity
     /// "probably fine").
     /// </summary>
     public int TimeoutSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// Optional message shown to the logged-on user before this step runs, as a
+    /// branded dialog in the interactive session. Null/empty = no notice.
+    /// </summary>
+    public string? UserNotice { get; set; }
 }
 
 /// <summary>Links a package to an AD principal (computer / group / user) by SID.</summary>
@@ -440,6 +446,12 @@ public sealed class SettingsEntity
     /// ready-to-use install string. Does not affect how the server binds.
     /// </summary>
     public string? PublicBaseUrl { get; set; }
+
+    /// <summary>
+    /// Sender/title shown on user-notice dialogs the agent raises before a step
+    /// (e.g. "EDV Stadt Pfungstadt"). Empty = fall back to <see cref="OrganizationName"/>.
+    /// </summary>
+    public string? NoticeSender { get; set; }
 
     // ---- Active Directory login ----
     /// <summary>When true, users may log in with their AD credentials.</summary>

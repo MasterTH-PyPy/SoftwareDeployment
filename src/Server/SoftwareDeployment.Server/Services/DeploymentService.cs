@@ -293,6 +293,17 @@ public sealed class DeploymentService(
             }
         }
 
+        // Stamp the user-notice sender (shown on any step notice dialog) on every task.
+        if (response.Tasks.Count > 0)
+        {
+            SettingsEntity cfg = await settings.GetAsync(ct);
+            string noticeSender = string.IsNullOrWhiteSpace(cfg.NoticeSender)
+                ? cfg.OrganizationName
+                : cfg.NoticeSender!.Trim();
+            foreach (DeploymentTaskDto t in response.Tasks)
+                t.NoticeSender = noticeSender;
+        }
+
         await db.SaveChangesAsync(ct);
         return response;
     }
@@ -334,6 +345,7 @@ public sealed class DeploymentService(
                 CompletionCheckSuccessExitCodes = s.CompletionCheckSuccessExitCodes,
                 CompletionCheckPollIntervalSeconds = s.CompletionCheckPollIntervalSeconds,
                 TimeoutSeconds = s.TimeoutSeconds,
+                UserNotice = s.UserNotice,
             })
             .ToList(),
     };

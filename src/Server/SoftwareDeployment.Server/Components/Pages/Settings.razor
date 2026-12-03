@@ -27,6 +27,11 @@
         </div>
     </div>
     <div class="field">
+        <label>Absender für Benutzer-Hinweise</label>
+        <input type="text" @bind="_noticeSender" placeholder="z. B. EDV Stadt Pfungstadt" />
+        <span class="muted" style="font-size:.8rem;">Titel der Hinweis-Fenster, die der Agent vor einem Step beim Benutzer anzeigt. Leer = Organisationsname.</span>
+    </div>
+    <div class="field">
         <div class="checkbox">
             <input type="checkbox" id="autoapprove" @bind="_autoApprove" />
             <label for="autoapprove" style="margin:0;">Neue Clients automatisch freigeben (nicht empfohlen)</label>
@@ -268,6 +273,7 @@
     private int _pollInterval = 300;
     private bool _autoApprove;
     private string _orgName = "Software Deployment";
+    private string _noticeSender = "";
     private bool _generalSaved;
 
     private string _customCss = "";
@@ -302,6 +308,7 @@
         _pollInterval = s.PollIntervalSeconds;
         _autoApprove = s.AutoApproveClients;
         _orgName = s.OrganizationName;
+        _noticeSender = s.NoticeSender ?? "";
         _customCss = s.CustomCss ?? "";
         _previewSrcDoc = BuildPreviewDoc(_customCss);
         _agentCurrentVersion = s.AgentUpdateVersion ?? "";
@@ -382,7 +389,7 @@
 
     private async Task SaveGeneral()
     {
-        await SettingsSvc.SaveGeneralAsync(_pollInterval, _autoApprove, _orgName);
+        await SettingsSvc.SaveGeneralAsync(_pollInterval, _autoApprove, _orgName, _noticeSender);
         _generalSaved = true;
         await Audit.LogAsync("Allgemeine Einstellungen gespeichert", null,
             $"Intervall {_pollInterval} min, Auto-Freigabe {(_autoApprove ? "an" : "aus")}");

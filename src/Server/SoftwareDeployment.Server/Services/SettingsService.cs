@@ -35,13 +35,15 @@ public sealed class SettingsService(
     }
 
     public async Task SaveGeneralAsync(
-        int pollIntervalSeconds, bool autoApprove, string organizationName, CancellationToken ct = default)
+        int pollIntervalSeconds, bool autoApprove, string organizationName,
+        string? noticeSender = null, CancellationToken ct = default)
     {
         await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
         SettingsEntity s = await EnsureAsync(db, ct);
         s.PollIntervalSeconds = Math.Clamp(pollIntervalSeconds, 30, 86_400);
         s.AutoApproveClients = autoApprove;
         s.OrganizationName = string.IsNullOrWhiteSpace(organizationName) ? "Software Deployment" : organizationName.Trim();
+        s.NoticeSender = string.IsNullOrWhiteSpace(noticeSender) ? null : noticeSender.Trim();
         await db.SaveChangesAsync(ct);
         branding.OrganizationName = s.OrganizationName; // reflect immediately in the UI
     }
