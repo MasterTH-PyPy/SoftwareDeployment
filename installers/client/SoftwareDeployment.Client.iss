@@ -7,7 +7,7 @@
 #ifndef AppName
   #define AppName "Software Deployment Agent"
 #endif
-#define AppVersion "0.2.0"
+#define AppVersion "0.3.0"
 #ifndef Publisher
   #define Publisher "Software Deployment"
 #endif

@@ -29,6 +29,7 @@ partial class MainForm
     private System.Windows.Forms.ColumnHeader colOptStatus;
     private System.Windows.Forms.ColumnHeader colOptDesc;
     private System.Windows.Forms.Button btnInstallOptional;
+    private System.Windows.Forms.Button btnRefreshOptional;
     private System.Windows.Forms.Label lblOptionalInfo;
 
     private System.Windows.Forms.Panel panelLogBar;
@@ -88,6 +89,7 @@ partial class MainForm
         this.colOptStatus = new System.Windows.Forms.ColumnHeader();
         this.colOptDesc = new System.Windows.Forms.ColumnHeader();
         this.btnInstallOptional = new System.Windows.Forms.Button();
+        this.btnRefreshOptional = new System.Windows.Forms.Button();
         this.lblOptionalInfo = new System.Windows.Forms.Label();
         this.tabDebug = new System.Windows.Forms.TabPage();
         this.lvDebugSteps = new System.Windows.Forms.ListView();
@@ -244,6 +246,7 @@ partial class MainForm
         //
         this.tabOptional.Controls.Add(this.lvOptional);
         this.tabOptional.Controls.Add(this.btnInstallOptional);
+        this.tabOptional.Controls.Add(this.btnRefreshOptional);
         this.tabOptional.Controls.Add(this.lblOptionalInfo);
         this.tabOptional.Location = new System.Drawing.Point(4, 24);
         this.tabOptional.Name = "tabOptional";
@@ -288,13 +291,23 @@ partial class MainForm
         this.btnInstallOptional.UseVisualStyleBackColor = true;
         this.btnInstallOptional.Click += new System.EventHandler(this.BtnInstallOptional_Click);
         //
+        // btnRefreshOptional
+        //
+        this.btnRefreshOptional.Location = new System.Drawing.Point(180, 522);
+        this.btnRefreshOptional.Name = "btnRefreshOptional";
+        this.btnRefreshOptional.Size = new System.Drawing.Size(160, 32);
+        this.btnRefreshOptional.TabIndex = 2;
+        this.btnRefreshOptional.Text = "Jetzt abgleichen";
+        this.btnRefreshOptional.UseVisualStyleBackColor = true;
+        this.btnRefreshOptional.Click += new System.EventHandler(this.BtnRefreshOptional_Click);
+        //
         // lblOptionalInfo
         //
         this.lblOptionalInfo.AutoSize = true;
-        this.lblOptionalInfo.Location = new System.Drawing.Point(180, 531);
+        this.lblOptionalInfo.Location = new System.Drawing.Point(350, 531);
         this.lblOptionalInfo.Name = "lblOptionalInfo";
         this.lblOptionalInfo.Size = new System.Drawing.Size(0, 15);
-        this.lblOptionalInfo.TabIndex = 2;
+        this.lblOptionalInfo.TabIndex = 3;
         //
         // tabDebug
         //
