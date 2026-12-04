@@ -4,7 +4,7 @@
 ;   ISCC.exe /DSourceDir="..\..\staging\server" SoftwareDeployment.Server.iss
 
 #define AppName "Software Deployment Server"
-#define AppVersion "0.2.0"
+#define AppVersion "0.3.0"
 #define Publisher "Software Deployment"
 #define ServiceExe "SoftwareDeployment.Server.exe"
 #define ConsoleExe "SoftwareDeployment.Server.Console.exe"

@@ -26,6 +26,17 @@ public static class OptionalRequests
             new Request { PackageId = packageId, RequestedUtc = DateTime.UtcNow }));
     }
 
+    /// <summary>
+    /// Called by the GUI ("Jetzt abgleichen"): drops a marker that wakes the service's
+    /// folder watcher so it polls at once (refreshes the catalog, picks up installs).
+    /// </summary>
+    public static void Wake()
+    {
+        AgentPaths.EnsureCreated();
+        string file = Path.Combine(AgentPaths.OptionalRequestsDir, $"wake-{Guid.NewGuid():N}.tmp");
+        try { File.WriteAllText(file, DateTime.UtcNow.ToString("O")); } catch { /* best effort */ }
+    }
+
     /// <summary>Called by the service: returns all requested package ids and removes the files.</summary>
     public static List<int> ReadAndClear()
     {
@@ -33,6 +44,14 @@ public static class OptionalRequests
         try
         {
             if (!Directory.Exists(AgentPaths.OptionalRequestsDir)) return ids;
+
+            // Remove any leftover "sync now" wake markers (they only exist to trigger
+            // the watcher; they carry no package).
+            foreach (string marker in Directory.EnumerateFiles(AgentPaths.OptionalRequestsDir, "wake-*.tmp"))
+            {
+                try { File.Delete(marker); } catch { /* retried next poll */ }
+            }
+
             foreach (string file in Directory.EnumerateFiles(AgentPaths.OptionalRequestsDir, "req-*.json"))
             {
                 try

@@ -53,7 +53,7 @@ Für die Verteilung auf alle PCs lässt sich das Setup ohne Benutzerinteraktion
 ausführen. Server-URL und Enrollment-Key werden als Parameter übergeben:
 
 ```bat
-SoftwareDeployment-Agent-Setup-0.2.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART ^
+SoftwareDeployment-Agent-Setup-0.3.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART ^
   /SERVER="https://deploy.example.local" /KEY="ABCD-1234-..." ^
   /FINGERPRINT="AABBCC...."
 ```
@@ -85,7 +85,7 @@ automatisch; ohne Parameter wird wie bisher interaktiv gefragt.
 
    ```
    -ExecutionPolicy Bypass -File \\srv\deploy$\Deploy-Agent.ps1
-     -SetupPath "\\srv\deploy$\SoftwareDeployment-Agent-Setup-0.2.0.exe"
+     -SetupPath "\\srv\deploy$\SoftwareDeployment-Agent-Setup-0.3.0.exe"
      -ServerUrl "https://deploy.example.local"
      -EnrollmentKey "ABCD-1234-..."
      -Fingerprint "AABBCC...."   # optional, nur bei internem/self-signed Zertifikat

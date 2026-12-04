@@ -260,6 +260,22 @@ public partial class MainForm : Form
         }
     }
 
+    private void BtnRefreshOptional_Click(object? sender, EventArgs e)
+    {
+        try
+        {
+            OptionalRequests.Wake();
+            lblOptionalInfo.ForeColor = Color.FromArgb(22, 128, 60);
+            lblOptionalInfo.Text = "Abgleich angestoßen …";
+        }
+        catch (Exception ex)
+        {
+            lblOptionalInfo.ForeColor = Color.FromArgb(185, 28, 28);
+            lblOptionalInfo.Text = "Abgleich fehlgeschlagen: " + ex.Message;
+        }
+        RefreshOptional();
+    }
+
     // ---- log -------------------------------------------------------------
     private void BtnLogRefresh_Click(object? sender, EventArgs e) => RefreshLog();
 

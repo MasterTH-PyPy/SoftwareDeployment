@@ -22,6 +22,7 @@ public sealed class PollingWorker : BackgroundService
     // Wake signal so a network change can trigger an immediate poll (catch up after
     // a reboot without WLAN / VPN that only comes up a while later).
     private readonly SemaphoreSlim _wake = new(0, 1);
+    private FileSystemWatcher? _optionalWatcher;
 
     private static DateTime _lastPollStartUtc = DateTime.MinValue;
 
@@ -33,6 +34,7 @@ public sealed class PollingWorker : BackgroundService
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailability;
         StartRunNowWaiter(stoppingToken);
+        StartOptionalRequestWatcher();
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -70,9 +72,35 @@ public sealed class PollingWorker : BackgroundService
         {
             System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
             System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailability;
+            _optionalWatcher?.Dispose();
         }
 
         AgentLog.Info("Agent-Dienst gestoppt.");
+    }
+
+    /// <summary>
+    /// Watches the optional-requests folder: when the (user-context) GUI drops a
+    /// request or a "sync now" marker there, wake the poll loop immediately so the
+    /// optional install / refresh happens within seconds instead of at the next poll.
+    /// </summary>
+    private void StartOptionalRequestWatcher()
+    {
+        try
+        {
+            var w = new FileSystemWatcher(AgentPaths.OptionalRequestsDir)
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite,
+                IncludeSubdirectories = false,
+                EnableRaisingEvents = true,
+            };
+            w.Created += (_, _) => Wake();
+            w.Changed += (_, _) => Wake();
+            _optionalWatcher = w;
+        }
+        catch (Exception ex)
+        {
+            AgentLog.Warn("Optional-Anforderungs-Watcher nicht verfügbar: " + ex.Message);
+        }
     }
 
     /// <summary>
