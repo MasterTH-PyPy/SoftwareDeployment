@@ -300,8 +300,11 @@ public sealed class InstallRunner(DeploymentApiClient api)
             // sender; never fails the step.
             if (!string.IsNullOrWhiteSpace(step.UserNotice))
             {
+                string noticeTitle = string.IsNullOrWhiteSpace(step.UserNoticeTitle)
+                    ? task.NoticeSender ?? ""
+                    : step.UserNoticeTitle!;
                 AgentLog.Info($"Benutzer-Hinweis vor Step {step.StepOrder} '{step.Name}'.");
-                try { UserSessionNotice.Show(task.NoticeSender, step.UserNotice); }
+                try { UserSessionNotice.Show(noticeTitle, step.UserNotice, step.UserNoticeWait); }
                 catch (Exception ex) { AgentLog.Warn("Benutzer-Hinweis fehlgeschlagen: " + ex.Message); }
             }
 

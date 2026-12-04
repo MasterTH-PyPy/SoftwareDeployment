@@ -232,6 +232,18 @@ public sealed class PackageStepEntity
     /// branded dialog in the interactive session. Null/empty = no notice.
     /// </summary>
     public string? UserNotice { get; set; }
+
+    /// <summary>
+    /// Optional title for this step's <see cref="UserNotice"/> dialog. Empty = fall
+    /// back to the global notice sender (Settings.NoticeSender / OrganizationName).
+    /// </summary>
+    public string? UserNoticeTitle { get; set; }
+
+    /// <summary>
+    /// When true, the agent blocks until the user acknowledges the notice (clicks OK)
+    /// before running this step; otherwise it shows the notice and continues.
+    /// </summary>
+    public bool UserNoticeWait { get; set; }
 }
 
 /// <summary>Links a package to an AD principal (computer / group / user) by SID.</summary>

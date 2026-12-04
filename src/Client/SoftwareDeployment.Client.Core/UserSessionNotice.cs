@@ -15,19 +15,23 @@ namespace SoftwareDeployment.Client.Core;
 [SupportedOSPlatform("windows")]
 public static class UserSessionNotice
 {
+    // Upper bound when waiting for the user, so a walked-away dialog can never hang
+    // a deployment forever (1 hour).
+    private const int WaitCapMs = 3_600_000;
+
     /// <summary>
-    /// Shows the notice and waits up to <paramref name="waitSeconds"/> for the user to
-    /// acknowledge (or the dialog to auto-close), then returns. No interactive user →
-    /// returns immediately.
+    /// Shows the notice in the interactive session. When <paramref name="waitForUser"/>
+    /// is true, blocks until the user clicks OK (capped at 1 hour); otherwise shows it
+    /// and returns immediately. No interactive user → returns immediately.
     /// </summary>
-    public static void Show(string? sender, string? message, int waitSeconds = 120)
+    public static void Show(string? sender, string? message, bool waitForUser = false)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
         string title = string.IsNullOrWhiteSpace(sender) ? "Hinweis" : sender!.Trim();
 
         try
         {
-            if (TryShowBranded(title, message!, waitSeconds)) return;
+            if (TryShowBranded(title, message!, waitForUser)) return;
         }
         catch (Exception ex)
         {
@@ -38,7 +42,7 @@ public static class UserSessionNotice
         try
         {
             string body = string.IsNullOrWhiteSpace(sender) ? message! : $"{sender}:\r\n\r\n{message}";
-            TryShowViaMsg(body, waitSeconds);
+            TryShowViaMsg(body, waitForUser);
         }
         catch (Exception ex)
         {
@@ -46,7 +50,7 @@ public static class UserSessionNotice
         }
     }
 
-    private static bool TryShowBranded(string title, string message, int waitSeconds)
+    private static bool TryShowBranded(string title, string message, bool waitForUser)
     {
         uint sessionId = WTSGetActiveConsoleSessionId();
         if (sessionId == 0xFFFFFFFF) return false;            // no active console session
@@ -79,8 +83,8 @@ public static class UserSessionNotice
 
             try
             {
-                if (waitSeconds > 0)
-                    WaitForSingleObject(pi.hProcess, (uint)(waitSeconds * 1000));
+                if (waitForUser)
+                    WaitForSingleObject(pi.hProcess, (uint)WaitCapMs);
             }
             finally
             {
@@ -97,16 +101,19 @@ public static class UserSessionNotice
         }
     }
 
-    private static void TryShowViaMsg(string body, int waitSeconds)
+    private static void TryShowViaMsg(string body, bool waitForUser)
     {
-        int time = Math.Max(1, waitSeconds);
-        var psi = new ProcessStartInfo("msg.exe", $"* /time:{time} \"{body.Replace('"', '\'')}\"")
+        // /w makes msg.exe block until the user acknowledges; without it the message
+        // is shown and msg returns at once (/time auto-dismisses it after 120 s).
+        string text = body.Replace('"', '\'');
+        string args = waitForUser ? $"* /w \"{text}\"" : $"* /time:120 \"{text}\"";
+        var psi = new ProcessStartInfo("msg.exe", args)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
         };
         using Process? p = Process.Start(psi);
-        p?.WaitForExit(5000);
+        p?.WaitForExit(waitForUser ? WaitCapMs : 5000);
     }
 
     private static string Sanitize(string s) =>

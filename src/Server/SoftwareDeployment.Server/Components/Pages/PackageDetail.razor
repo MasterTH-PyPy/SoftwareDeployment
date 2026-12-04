@@ -694,6 +694,18 @@ else
                                                               placeholder="z. B. Gleich erscheint ein Fenster – bitte auf 'Zulassen' klicken."></textarea>
                                                     <span class="muted" style="font-size:.8rem;">Wird dem angemeldeten Benutzer als Fenster angezeigt, bevor der Step läuft. Leer = kein Hinweis.</span>
                                                 </div>
+                                                <div class="field">
+                                                    <label>Titel des Hinweis-Fensters (optional)</label>
+                                                    <input type="text" @bind="_stepUserNoticeTitle" placeholder="z. B. EDV Stadt Pfungstadt" />
+                                                    <span class="muted" style="font-size:.8rem;">Leer = globaler Absender aus den Einstellungen.</span>
+                                                </div>
+                                                <div class="field">
+                                                    <div class="checkbox">
+                                                        <input type="checkbox" id="stepNoticeWait" @bind="_stepUserNoticeWait" />
+                                                        <label for="stepNoticeWait" style="margin:0;">Auf Bestätigung des Benutzers warten (blockiert, bis „OK" geklickt wird)</label>
+                                                    </div>
+                                                    <span class="muted" style="font-size:.8rem;">Aus = Hinweis wird angezeigt und es geht sofort weiter.</span>
+                                                </div>
                                                 <div class="actions">
                                                     <button class="btn btn-primary btn-sm" @onclick="() => SaveStep(v.Id)">Speichern</button>
                                                     <button class="btn btn-sm" @onclick="CancelStepEdit">Abbrechen</button>
@@ -918,6 +930,8 @@ else
     private int _stepCheckPollSeconds = 5;
     private int _stepTimeoutSeconds = 60;
     private string _stepUserNotice = "";
+    private string _stepUserNoticeTitle = "";
+    private bool _stepUserNoticeWait;
     private List<string> _archiveFiles = new();
     private bool _stepPayloadIsArchive;
     private string _stepInlineScript = "";
@@ -1706,6 +1720,8 @@ else
         _stepCheckPollSeconds = 5;
         _stepTimeoutSeconds = 60;
         _stepUserNotice = "";
+        _stepUserNoticeTitle = "";
+        _stepUserNoticeWait = false;
         _stepPayloadIsArchive = false;
         _stepInlineScript = "";
         _stepUploadId = null;
@@ -1732,6 +1748,8 @@ else
         _stepCheckPollSeconds = s.CompletionCheckPollIntervalSeconds > 0 ? s.CompletionCheckPollIntervalSeconds : 5;
         _stepTimeoutSeconds = s.TimeoutSeconds > 0 ? s.TimeoutSeconds : 60;
         _stepUserNotice = s.UserNotice ?? "";
+        _stepUserNoticeTitle = s.UserNoticeTitle ?? "";
+        _stepUserNoticeWait = s.UserNoticeWait;
         _stepPayloadIsArchive = s.PayloadIsArchive;
         _stepUploadId = null;
         _stepHasExistingPayload = s.SourceType != StepSourceType.ArchiveFile && !string.IsNullOrEmpty(s.PayloadStoredName);
@@ -1873,6 +1891,8 @@ else
                 CompletionCheckPollIntervalSeconds = pollSeconds,
                 TimeoutSeconds = timeoutSeconds,
                 UserNotice = string.IsNullOrWhiteSpace(_stepUserNotice) ? null : _stepUserNotice.Trim(),
+                UserNoticeTitle = string.IsNullOrWhiteSpace(_stepUserNoticeTitle) ? null : _stepUserNoticeTitle.Trim(),
+                UserNoticeWait = _stepUserNoticeWait,
             });
             await db.SaveChangesAsync();
             await Audit.LogAsync("Step hinzugefügt", _package?.Name, $"Version {version.Version}: {name}");
@@ -1893,6 +1913,8 @@ else
             s.CompletionCheckPollIntervalSeconds = pollSeconds;
             s.TimeoutSeconds = timeoutSeconds;
             s.UserNotice = string.IsNullOrWhiteSpace(_stepUserNotice) ? null : _stepUserNotice.Trim();
+            s.UserNoticeTitle = string.IsNullOrWhiteSpace(_stepUserNoticeTitle) ? null : _stepUserNoticeTitle.Trim();
+            s.UserNoticeWait = _stepUserNoticeWait;
 
             if (!string.IsNullOrEmpty(s.PayloadStoredName) && (sourceType == StepSourceType.ArchiveFile || newPayload is not null))
                 oldStoredNameToDelete = s.PayloadStoredName;

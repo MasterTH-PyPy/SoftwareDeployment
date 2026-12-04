@@ -41,6 +41,8 @@ public static class SchemaUpgrader
         ("Settings", "PublicBaseUrl", "TEXT"),
         ("Settings", "NoticeSender", "TEXT"),
         ("PackageSteps", "UserNotice", "TEXT"),
+        ("PackageSteps", "UserNoticeTitle", "TEXT"),
+        ("PackageSteps", "UserNoticeWait", "INTEGER NOT NULL DEFAULT 0"),
         ("Users", "SecurityStamp", "TEXT"),
         ("Packages", "DependsOnPackageIds", "TEXT"),
         ("Packages", "WindowStart", "TEXT"),

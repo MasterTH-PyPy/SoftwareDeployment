@@ -230,4 +230,10 @@ public sealed class DeploymentStepDto
     /// in the interactive session. Empty = no notice.
     /// </summary>
     public string? UserNotice { get; set; }
+
+    /// <summary>Optional per-step title for the notice dialog; empty = task's NoticeSender.</summary>
+    public string? UserNoticeTitle { get; set; }
+
+    /// <summary>When true, block until the user acknowledges the notice before running the step.</summary>
+    public bool UserNoticeWait { get; set; }
 }
