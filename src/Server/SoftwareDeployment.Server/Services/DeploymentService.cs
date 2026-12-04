@@ -85,19 +85,14 @@ public sealed class DeploymentService(
         // assignments (no AD needed). The direct path makes local/no-domain
         // testing and pilot rollouts work. Each row either includes or (if
         // IsExclusion) excludes the target from the package.
-        List<(int PackageId, bool IsExclusion, bool IsOptional)> matchingAssignments = await db.Assignments
+        List<(int PackageId, bool IsExclusion)> matchingAssignments = await db.Assignments
             .Where(a => (a.TargetType == AssignmentTargetType.Client && a.TargetSid == clientIdKey)
                         || (a.TargetType != AssignmentTargetType.Client && sidList.Contains(a.TargetSid)))
-            .Select(a => new ValueTuple<int, bool, bool>(a.PackageId, a.IsExclusion, a.IsOptional))
+            .Select(a => new ValueTuple<int, bool>(a.PackageId, a.IsExclusion))
             .ToListAsync(ct);
 
-        // Mandatory (auto-install) includes only; optional includes are offered
-        // for self-service instead (see optionalPackageIds below).
         List<int> assignedPackageIds = matchingAssignments
-            .Where(a => !a.IsExclusion && !a.IsOptional).Select(a => a.PackageId).Distinct().ToList();
-
-        HashSet<int> optionalAssignedIds = matchingAssignments
-            .Where(a => !a.IsExclusion && a.IsOptional).Select(a => a.PackageId).ToHashSet();
+            .Where(a => !a.IsExclusion).Select(a => a.PackageId).Distinct().ToList();
 
         // Exclusions win over an include for the same package (e.g. "all
         // computers" assigned, but this user/group/PC excluded) — unless the
@@ -118,39 +113,39 @@ public sealed class DeploymentService(
             .Select(s => s.PackageId)
             .ToListAsync(ct)).ToHashSet();
 
-        // Optional (self-service) packages offered to this client: optional includes
-        // that are not excluded, not also mandatory, and not being uninstalled.
-        HashSet<int> optionalPackageIds = optionalAssignedIds.ToHashSet();
-        optionalPackageIds.ExceptWith(excludedPackageIds);
-        optionalPackageIds.ExceptWith(assignedPackageIds);
-        optionalPackageIds.ExceptWith(uninstallPackageIds);
+        // Self-service ("app store") packages: optional packages are offered to every
+        // client. Build the catalog for the GUI from their current versions.
+        List<PackageVersionEntity> optionalVersions = await db.PackageVersions
+            .Include(v => v.Package)
+            .Where(v => v.IsCurrent && v.Package.IsEnabled && v.Package.IsOptional
+                        && v.Package.ApprovalStatus == PackageApprovalStatus.Approved)
+            .ToListAsync(ct);
 
-        if (optionalPackageIds.Count > 0)
-        {
-            List<int> optList = optionalPackageIds.ToList();
-            List<PackageVersionEntity> optVersions = await db.PackageVersions
-                .Include(v => v.Package)
-                .Where(v => v.IsCurrent && v.Package.IsEnabled && optList.Contains(v.PackageId))
-                .ToListAsync(ct);
-            foreach (PackageVersionEntity v in optVersions)
-                response.OptionalPackages.Add(new OptionalPackageDto
-                {
-                    PackageId = v.PackageId,
-                    Name = v.Package.Name,
-                    Description = v.Package.Description,
-                    Version = v.Version,
-                });
-        }
+        HashSet<int> optionalSet = optionalVersions.Select(v => v.PackageId).ToHashSet();
+        foreach (PackageVersionEntity v in optionalVersions)
+            response.OptionalPackages.Add(new OptionalPackageDto
+            {
+                PackageId = v.PackageId,
+                Name = v.Package.Name,
+                Description = v.Package.Description,
+                Version = v.Version,
+            });
+
+        // An optional package already installed on this client still gets version
+        // checks (auto-update to a newer current version).
+        HashSet<int> installedIds = req.InstalledPackages.Select(p => p.PackageId).ToHashSet();
+        HashSet<int> installedOptional = optionalSet.Where(installedIds.Contains).ToHashSet();
 
         // A user-requested optional install is delivered this poll (treated like a
-        // Force), but only if the package is actually offered to this client.
+        // Force), but only if it is actually an offered optional package.
         HashSet<int> requestedOptional = (req.RequestedOptionalPackageIds ?? new List<int>())
-            .Where(optionalPackageIds.Contains).ToHashSet();
+            .Where(optionalSet.Contains).ToHashSet();
         forcedPackageIds.UnionWith(requestedOptional);
 
         var candidateIds = assignedPackageIds.ToHashSet();
-        candidateIds.ExceptWith(excludedPackageIds); // exclusion beats a plain assignment
-        candidateIds.UnionWith(forcedPackageIds);    // an explicit per-client Force still wins
+        candidateIds.ExceptWith(excludedPackageIds);  // exclusion beats a plain assignment
+        candidateIds.UnionWith(forcedPackageIds);     // Force / user-requested optional install
+        candidateIds.UnionWith(installedOptional);    // keep installed optional packages updated
         candidateIds.ExceptWith(uninstallPackageIds); // an explicit Uninstall request wins last
 
         if (candidateIds.Count == 0 && uninstallPackageIds.Count == 0)

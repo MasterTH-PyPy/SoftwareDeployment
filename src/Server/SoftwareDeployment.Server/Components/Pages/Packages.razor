@@ -44,6 +44,11 @@
     }
     else
     {
+        <div class="tabs" style="margin-bottom:1rem;">
+            <button class="btn btn-sm @(_filter == PkgFilter.All ? "btn-primary" : "")" @onclick="() => _filter = PkgFilter.All">Alle Pakete (@_rows.Count)</button>
+            <button class="btn btn-sm @(_filter == PkgFilter.Distributed ? "btn-primary" : "")" @onclick="() => _filter = PkgFilter.Distributed">Aktiv verteilt (@_rows.Count(r => r.HasAssignments))</button>
+            <button class="btn btn-sm @(_filter == PkgFilter.Optional ? "btn-primary" : "")" @onclick="() => _filter = PkgFilter.Optional">Optionale (@_rows.Count(r => r.IsOptional))</button>
+        </div>
         <table>
             <thead>
                 <tr>
@@ -56,10 +61,17 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach (var r in _rows)
+                @foreach (var r in FilteredRows)
                 {
                     <tr class="clickable-row" @onclick="() => Open(r.Id)">
-                        <td><strong>@r.Name</strong><br /><span class="muted">@r.Description</span></td>
+                        <td>
+                            <strong>@r.Name</strong>
+                            @if (r.IsOptional)
+                            {
+                                <span class="badge badge-approved" style="margin-left:.4rem;">Optional</span>
+                            }
+                            <br /><span class="muted">@r.Description</span>
+                        </td>
                         <td class="mono">@(r.CurrentVersion ?? "—")</td>
                         <td>@r.VersionCount</td>
                         @if (_isSuper)
@@ -81,6 +93,7 @@
                             <a class="btn btn-sm" href="@($"/packages/{r.Id}")">Öffnen</a>
                             @if (_isSuper)
                             {
+                                <button class="btn btn-sm" @onclick="() => SetOptional(r.Id, !r.IsOptional)" @onclick:stopPropagation="true">@(r.IsOptional ? "Nicht optional" : "Als optional")</button>
                                 @if (r.ApprovalStatus == PackageApprovalStatus.Approved)
                                 {
                                     <button class="btn btn-sm" @onclick="() => SetApproval(r.Id, PackageApprovalStatus.Pending)" @onclick:stopPropagation="true">Freigabe zurücknehmen</button>
@@ -108,9 +121,20 @@
     private bool _isSuper;
     private int? _uid;
     private Dictionary<int, string> _userNames = new();
+    private PkgFilter _filter = PkgFilter.All;
+
+    private enum PkgFilter { All, Distributed, Optional }
+
+    private IEnumerable<Row> FilteredRows => _filter switch
+    {
+        PkgFilter.Distributed => _rows.Where(r => r.HasAssignments),
+        PkgFilter.Optional => _rows.Where(r => r.IsOptional),
+        _ => _rows,
+    };
 
     private sealed record Row(int Id, string Name, string? Description, string? CurrentVersion,
-                              int VersionCount, int? OwnerUserId, PackageApprovalStatus ApprovalStatus, bool IsEnabled);
+                              int VersionCount, int? OwnerUserId, PackageApprovalStatus ApprovalStatus,
+                              bool IsEnabled, bool IsOptional, bool HasAssignments);
 
     protected override async Task OnInitializedAsync()
     {
@@ -138,13 +162,35 @@
             int uid = _uid ?? -1;
             q = q.Where(p => p.OwnerUserId == uid || p.ApprovalStatus == PackageApprovalStatus.Approved);
         }
-        _rows = await q
+        HashSet<int> distributed = (await db.Assignments
+            .Where(a => !a.IsExclusion).Select(a => a.PackageId).Distinct().ToListAsync()).ToHashSet();
+
+        var raw = await q
             .OrderBy(p => p.Name)
-            .Select(p => new Row(
+            .Select(p => new
+            {
                 p.Id, p.Name, p.Description,
-                p.Versions.Where(v => v.IsCurrent).Select(v => v.Version).FirstOrDefault(),
-                p.Versions.Count, p.OwnerUserId, p.ApprovalStatus, p.IsEnabled))
+                Current = p.Versions.Where(v => v.IsCurrent).Select(v => v.Version).FirstOrDefault(),
+                Count = p.Versions.Count,
+                p.OwnerUserId, p.ApprovalStatus, p.IsEnabled, p.IsOptional,
+            })
             .ToListAsync();
+
+        _rows = raw.Select(x => new Row(
+                x.Id, x.Name, x.Description, x.Current, x.Count, x.OwnerUserId,
+                x.ApprovalStatus, x.IsEnabled, x.IsOptional, distributed.Contains(x.Id)))
+            .ToList();
+    }
+
+    private async Task SetOptional(int packageId, bool optional)
+    {
+        if (!_isSuper) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var p = await db.Packages.FirstOrDefaultAsync(x => x.Id == packageId);
+        if (p is null) return;
+        p.IsOptional = optional;
+        await db.SaveChangesAsync();
+        await LoadAsync();
     }
 
     private async Task Create()
