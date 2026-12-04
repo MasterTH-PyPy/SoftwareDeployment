@@ -325,6 +325,7 @@ public sealed class DeploymentService(
         BlockingProcesses = v.Package.BlockingProcesses,
         Force = force,
         Steps = v.Steps
+            .Where(s => s.IsEnabled)
             .OrderBy(s => s.StepOrder)
             .Select(s => new DeploymentStepDto
             {
@@ -348,6 +349,7 @@ public sealed class DeploymentService(
                 UserNotice = s.UserNotice,
                 UserNoticeTitle = s.UserNoticeTitle,
                 UserNoticeWait = s.UserNoticeWait,
+                UserNoticeAfter = s.UserNoticeAfter,
             })
             .ToList(),
     };

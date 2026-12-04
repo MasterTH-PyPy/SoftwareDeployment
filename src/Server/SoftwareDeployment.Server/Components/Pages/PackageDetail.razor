@@ -339,6 +339,13 @@ else
                 <input type="checkbox" id="makeCurrent" @bind="_makeCurrent" />
                 <label for="makeCurrent" style="margin:0;">Als aktuelle Version setzen (wird verteilt)</label>
             </div>
+            @if (_versions.Count > 0)
+            {
+                <div class="checkbox">
+                    <input type="checkbox" id="copySteps" @bind="_copyStepsFromPrevious" />
+                    <label for="copySteps" style="margin:0;">Steps der neuesten vorhandenen Version übernehmen</label>
+                </div>
+            }
         </div>
         }
         else
@@ -348,6 +355,13 @@ else
                 <input type="checkbox" id="makeCurrentInline" @bind="_makeCurrent" />
                 <label for="makeCurrentInline" style="margin:0;">Als aktuelle Version setzen (wird verteilt)</label>
             </div>
+            @if (_versions.Count > 0)
+            {
+                <div class="checkbox">
+                    <input type="checkbox" id="copyStepsInline" @bind="_copyStepsFromPrevious" />
+                    <label for="copyStepsInline" style="margin:0;">Steps der neuesten vorhandenen Version übernehmen</label>
+                </div>
+            }
         </div>
         }
 
@@ -511,9 +525,15 @@ else
                                                     var s = ordered[i];
                                                     bool first = i == 0;
                                                     bool last = i == ordered.Count - 1;
-                                                    <tr>
+                                                    <tr style="@(s.IsEnabled ? "" : "opacity:.5;")">
                                                         <td class="mono">@s.StepOrder</td>
-                                                        <td><strong>@s.Name</strong></td>
+                                                        <td>
+                                                            <strong>@s.Name</strong>
+                                                            @if (!s.IsEnabled)
+                                                            {
+                                                                <span class="muted" style="font-size:.75rem;">&nbsp;(deaktiviert)</span>
+                                                            }
+                                                        </td>
                                                         <td>@s.InstallerType</td>
                                                         <td>@SourceLabel(s)</td>
                                                         <td class="mono">@(s.SourceType == StepSourceType.ArchiveFile ? s.CommandFileName : (s.PayloadIsArchive ? $"{s.PayloadFileName} → {s.CommandFileName}" : s.PayloadFileName))</td>
@@ -525,6 +545,7 @@ else
                                                             {
                                                                 <button class="btn btn-sm btn-icon" title="Nach oben" disabled="@first" @onclick="() => MoveStep(v.Id, s.Id, -1)">↑</button>
                                                                 <button class="btn btn-sm btn-icon" title="Nach unten" disabled="@last" @onclick="() => MoveStep(v.Id, s.Id, 1)">↓</button>
+                                                                <button class="btn btn-sm" title="@(s.IsEnabled ? "Deaktivieren" : "Aktivieren")" @onclick="() => ToggleStepEnabled(v.Id, s.Id)">@(s.IsEnabled ? "Deaktivieren" : "Aktivieren")</button>
                                                                 <button class="btn btn-sm" @onclick="() => BeginEditStep(v.Id, s)">Bearbeiten</button>
                                                                 <button class="btn btn-danger btn-sm" @onclick="() => DeleteStep(v.Id, s.Id)">Löschen</button>
                                                             }
@@ -545,6 +566,12 @@ else
                                                 {
                                                     <div class="alert alert-danger">@_stepError</div>
                                                 }
+                                                <div class="field">
+                                                    <div class="checkbox">
+                                                        <input type="checkbox" id="stepEnabled" @bind="_stepIsEnabled" />
+                                                        <label for="stepEnabled" style="margin:0;">Step aktiv (deaktivierte Steps werden übersprungen)</label>
+                                                    </div>
+                                                </div>
                                                 <div class="field-row">
                                                     <div class="field">
                                                         <label>Name</label>
@@ -705,6 +732,13 @@ else
                                                         <label for="stepNoticeWait" style="margin:0;">Auf Bestätigung des Benutzers warten (blockiert, bis „OK" geklickt wird)</label>
                                                     </div>
                                                     <span class="muted" style="font-size:.8rem;">Aus = Hinweis wird angezeigt und es geht sofort weiter.</span>
+                                                </div>
+                                                <div class="field">
+                                                    <label>Zeitpunkt des Hinweises</label>
+                                                    <select @bind="_stepUserNoticeAfter">
+                                                        <option value="False">Vor dem Step</option>
+                                                        <option value="True">Nach dem Step</option>
+                                                    </select>
                                                 </div>
                                                 <div class="actions">
                                                     <button class="btn btn-primary btn-sm" @onclick="() => SaveStep(v.Id)">Speichern</button>
@@ -932,6 +966,8 @@ else
     private string _stepUserNotice = "";
     private string _stepUserNoticeTitle = "";
     private bool _stepUserNoticeWait;
+    private bool _stepUserNoticeAfter;
+    private bool _stepIsEnabled = true;
     private List<string> _archiveFiles = new();
     private bool _stepPayloadIsArchive;
     private string _stepInlineScript = "";
@@ -989,6 +1025,7 @@ else
     private string _uninstallArguments = "";
     private bool _payloadIsArchive;
     private bool _makeCurrent = true;
+    private bool _copyStepsFromPrevious;
     private bool _inlineScriptMode;
     private string _inlineScriptContent = "";
     private ChunkedFileInput? _fileInput;
@@ -1439,7 +1476,7 @@ else
                     .ExecuteUpdateAsync(s => s.SetProperty(v => v.IsCurrent, false));
             }
 
-            db.PackageVersions.Add(new PackageVersionEntity
+            var newVersion = new PackageVersionEntity
             {
                 PackageId = Id,
                 Version = version,
@@ -1457,8 +1494,10 @@ else
                 IsCurrent = _makeCurrent,
                 CurrentSinceUtc = _makeCurrent ? DateTime.UtcNow : null,
                 CreatedAtUtc = DateTime.UtcNow,
-            });
+            };
+            db.PackageVersions.Add(newVersion);
             await db.SaveChangesAsync();
+            if (_copyStepsFromPrevious) await CopyStepsFromLatestAsync(db, newVersion.Id);
             await Audit.LogAsync("Paketversion hochgeladen", _package?.Name, $"Version {version}");
 
             _uploadOk = true;
@@ -1519,7 +1558,7 @@ else
                     .ExecuteUpdateAsync(s => s.SetProperty(v => v.IsCurrent, false));
             }
 
-            db.PackageVersions.Add(new PackageVersionEntity
+            var newVersion = new PackageVersionEntity
             {
                 PackageId = Id,
                 Version = version,
@@ -1538,8 +1577,10 @@ else
                 IsCurrent = _makeCurrent,
                 CurrentSinceUtc = _makeCurrent ? DateTime.UtcNow : null,
                 CreatedAtUtc = DateTime.UtcNow,
-            });
+            };
+            db.PackageVersions.Add(newVersion);
             await db.SaveChangesAsync();
+            if (_copyStepsFromPrevious) await CopyStepsFromLatestAsync(db, newVersion.Id);
             await Audit.LogAsync("Paketversion (Inline-Skript) angelegt", _package?.Name, $"Version {version}");
 
             _uploadOk = true;
@@ -1722,6 +1763,8 @@ else
         _stepUserNotice = "";
         _stepUserNoticeTitle = "";
         _stepUserNoticeWait = false;
+        _stepUserNoticeAfter = false;
+        _stepIsEnabled = true;
         _stepPayloadIsArchive = false;
         _stepInlineScript = "";
         _stepUploadId = null;
@@ -1750,6 +1793,8 @@ else
         _stepUserNotice = s.UserNotice ?? "";
         _stepUserNoticeTitle = s.UserNoticeTitle ?? "";
         _stepUserNoticeWait = s.UserNoticeWait;
+        _stepUserNoticeAfter = s.UserNoticeAfter;
+        _stepIsEnabled = s.IsEnabled;
         _stepPayloadIsArchive = s.PayloadIsArchive;
         _stepUploadId = null;
         _stepHasExistingPayload = s.SourceType != StepSourceType.ArchiveFile && !string.IsNullOrEmpty(s.PayloadStoredName);
@@ -1893,6 +1938,8 @@ else
                 UserNotice = string.IsNullOrWhiteSpace(_stepUserNotice) ? null : _stepUserNotice.Trim(),
                 UserNoticeTitle = string.IsNullOrWhiteSpace(_stepUserNoticeTitle) ? null : _stepUserNoticeTitle.Trim(),
                 UserNoticeWait = _stepUserNoticeWait,
+                UserNoticeAfter = _stepUserNoticeAfter,
+                IsEnabled = _stepIsEnabled,
             });
             await db.SaveChangesAsync();
             await Audit.LogAsync("Step hinzugefügt", _package?.Name, $"Version {version.Version}: {name}");
@@ -1915,6 +1962,8 @@ else
             s.UserNotice = string.IsNullOrWhiteSpace(_stepUserNotice) ? null : _stepUserNotice.Trim();
             s.UserNoticeTitle = string.IsNullOrWhiteSpace(_stepUserNoticeTitle) ? null : _stepUserNoticeTitle.Trim();
             s.UserNoticeWait = _stepUserNoticeWait;
+            s.UserNoticeAfter = _stepUserNoticeAfter;
+            s.IsEnabled = _stepIsEnabled;
 
             if (!string.IsNullOrEmpty(s.PayloadStoredName) && (sourceType == StepSourceType.ArchiveFile || newPayload is not null))
                 oldStoredNameToDelete = s.PayloadStoredName;
@@ -1962,6 +2011,80 @@ else
         await db.SaveChangesAsync();
         await Audit.LogAsync("Step gelöscht", _package?.Name, name);
         await LoadAsync();
+    }
+
+    private async Task ToggleStepEnabled(int versionId, int stepId)
+    {
+        if (!_canEdit) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var s = await db.PackageSteps.FirstOrDefaultAsync(x => x.Id == stepId && x.PackageVersionId == versionId);
+        if (s is null) return;
+        s.IsEnabled = !s.IsEnabled;
+        await db.SaveChangesAsync();
+        await Audit.LogAsync(s.IsEnabled ? "Step aktiviert" : "Step deaktiviert", _package?.Name, s.Name);
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Copies all steps of the newest existing version (that has steps) into the given
+    /// new version. A step's own uploaded/generated payload file is duplicated so the
+    /// two versions stay independent; archive-file steps just carry the file name over.
+    /// </summary>
+    private async Task CopyStepsFromLatestAsync(DeploymentDbContext db, int newVersionId)
+    {
+        var source = await db.PackageVersions
+            .Include(x => x.Steps)
+            .Where(x => x.PackageId == Id && x.Id != newVersionId && x.Steps.Any())
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .FirstOrDefaultAsync();
+        if (source is null) return;
+
+        foreach (var s in source.Steps.OrderBy(x => x.StepOrder))
+        {
+            var clone = new PackageStepEntity
+            {
+                PackageVersionId = newVersionId,
+                StepOrder = s.StepOrder,
+                Name = s.Name,
+                InstallerType = s.InstallerType,
+                SourceType = s.SourceType,
+                CommandFileName = s.CommandFileName,
+                Arguments = s.Arguments,
+                SuccessExitCodes = s.SuccessExitCodes,
+                CompletionCheckCommand = s.CompletionCheckCommand,
+                CompletionCheckArguments = s.CompletionCheckArguments,
+                CompletionCheckSuccessExitCodes = s.CompletionCheckSuccessExitCodes,
+                CompletionCheckPollIntervalSeconds = s.CompletionCheckPollIntervalSeconds,
+                TimeoutSeconds = s.TimeoutSeconds,
+                UserNotice = s.UserNotice,
+                UserNoticeTitle = s.UserNoticeTitle,
+                UserNoticeWait = s.UserNoticeWait,
+                UserNoticeAfter = s.UserNoticeAfter,
+                IsEnabled = s.IsEnabled,
+                PayloadIsArchive = s.PayloadIsArchive,
+                PayloadIsInlineScript = s.PayloadIsInlineScript,
+                PayloadFileName = s.PayloadFileName,
+                PayloadStoredName = s.PayloadStoredName,
+                PayloadSha256 = s.PayloadSha256,
+                PayloadSize = s.PayloadSize,
+            };
+
+            // Duplicate an owned payload (OwnPayload or InlineScript) so deleting one
+            // version never breaks the other.
+            if (s.SourceType != StepSourceType.ArchiveFile
+                && !string.IsNullOrEmpty(s.PayloadStoredName)
+                && Storage.Exists(s.PayloadStoredName))
+            {
+                await using var src = Storage.OpenRead(s.PayloadStoredName);
+                var stored = await Storage.SaveAsync(src);
+                clone.PayloadStoredName = stored.StoredName;
+                clone.PayloadSha256 = stored.Sha256;
+                clone.PayloadSize = stored.Size;
+            }
+
+            db.PackageSteps.Add(clone);
+        }
+        await db.SaveChangesAsync();
     }
 
 
