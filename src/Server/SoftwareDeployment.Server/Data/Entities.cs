@@ -45,6 +45,13 @@ public sealed class PackageEntity
     public DateTime CreatedAtUtc { get; set; }
 
     /// <summary>
+    /// Self-service ("app store") package: offered to all clients for on-demand
+    /// installation instead of being actively deployed. Once a client has it
+    /// installed, the agent still keeps it up to date (version check).
+    /// </summary>
+    public bool IsOptional { get; set; }
+
+    /// <summary>
     /// Account that created the package. Null = created by a super-admin / system
     /// (always global). A group-admin's packages carry their user id.
     /// </summary>

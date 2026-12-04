@@ -817,7 +817,7 @@ else
                                 <td class="actions">
                                     @if (existingP is { IsExclusion: false } a1)
                                     {
-                                        <span class="badge badge-approved">@(a1.IsOptional ? "optional" : "zugewiesen")</span>
+                                        <span class="badge badge-approved">zugewiesen</span>
                                         <button class="btn btn-sm" @onclick="() => AddAssignment(p, true)">→ Ausschließen</button>
                                         <button class="btn btn-danger btn-sm" @onclick="() => RemoveAssignment(a1.Id)">Entfernen</button>
                                     }
@@ -830,7 +830,6 @@ else
                                     else
                                     {
                                         <button class="btn btn-sm btn-primary" @onclick="() => AddAssignment(p, false)">Zuweisen</button>
-                                        <button class="btn btn-sm" @onclick="() => AddAssignment(p, false, true)">Optional</button>
                                         <button class="btn btn-sm" @onclick="() => AddAssignment(p, true)">Ausschließen</button>
                                     }
                                 </td>
@@ -862,7 +861,7 @@ else
                                 @{ var existing = ClientAssignment(c.Id); }
                                 @if (existing is { IsExclusion: false })
                                 {
-                                    <span class="badge badge-approved">@(existing.IsOptional ? "optional" : "zugewiesen")</span>
+                                    <span class="badge badge-approved">zugewiesen</span>
                                     <button class="btn btn-sm" @onclick="() => AddClientAssignment(c, true)">→ Ausschließen</button>
                                     <button class="btn btn-danger btn-sm" @onclick="() => RemoveAssignment(existing.Id)">Entfernen</button>
                                 }
@@ -875,7 +874,6 @@ else
                                 else
                                 {
                                     <button class="btn btn-sm btn-primary" @onclick="() => AddClientAssignment(c, false)">Zuweisen</button>
-                                    <button class="btn btn-sm" @onclick="() => AddClientAssignment(c, false, true)">Optional</button>
                                     <button class="btn btn-sm" @onclick="() => AddClientAssignment(c, true)">Ausschließen</button>
                                 }
                             </td>
@@ -902,10 +900,6 @@ else
                                 @if (a.IsExclusion)
                                 {
                                     <span class="badge badge-pending">Ausschluss</span>
-                                }
-                                else if (a.IsOptional)
-                                {
-                                    <span class="badge badge-approved">Optional</span>
                                 }
                                 else
                                 {
