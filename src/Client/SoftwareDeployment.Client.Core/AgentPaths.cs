@@ -24,11 +24,15 @@ public static class AgentPaths
     /// </summary>
     public static string OptionalRequestsDir => Path.Combine(BaseDir, "optional-requests");
 
+    /// <summary>Cache folder for optional-package icons the service writes and the GUI reads.</summary>
+    public static string IconsDir => Path.Combine(BaseDir, "icons");
+
     public static void EnsureCreated()
     {
         Directory.CreateDirectory(BaseDir);
         Directory.CreateDirectory(LogDir);
         Directory.CreateDirectory(WorkDir);
         Directory.CreateDirectory(OptionalRequestsDir);
+        Directory.CreateDirectory(IconsDir);
     }
 }

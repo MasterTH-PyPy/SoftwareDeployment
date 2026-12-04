@@ -37,6 +37,12 @@ public sealed class OptionalPackageDto
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
     public string Version { get; set; } = string.Empty;
+
+    /// <summary>App icon (PNG/ICO) as base64, so the agent can show a tile. Null = none.</summary>
+    public string? IconBase64 { get; set; }
+
+    /// <summary>Icon file extension incl. dot (e.g. ".png"), to name the local cache file.</summary>
+    public string? IconExtension { get; set; }
 }
 
 public sealed class PollResponse

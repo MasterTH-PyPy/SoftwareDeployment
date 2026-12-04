@@ -160,6 +160,24 @@ public sealed class PollingWorker : BackgroundService
         catch (SemaphoreFullException) { /* already signalled */ }
     }
 
+    /// <summary>Writes an optional package's icon to the local icon cache; returns its path.</summary>
+    private static string? CacheOptionalIcon(OptionalPackageDto o)
+    {
+        if (string.IsNullOrEmpty(o.IconBase64)) return null;
+        try
+        {
+            string ext = string.IsNullOrEmpty(o.IconExtension) ? ".png" : o.IconExtension;
+            if (!ext.StartsWith('.')) ext = "." + ext;
+            string path = Path.Combine(AgentPaths.IconsDir, $"{o.PackageId}{ext}");
+            File.WriteAllBytes(path, Convert.FromBase64String(o.IconBase64));
+            return path;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static async Task<int> PollOnceAsync(CancellationToken ct)
     {
         _lastPollStartUtc = DateTime.UtcNow;
@@ -226,7 +244,8 @@ public sealed class PollingWorker : BackgroundService
         state.LastPollUtc = DateTime.UtcNow;
         state.LastError = null;
 
-        // Catalog of optional packages for the GUI (self-service tab).
+        // Catalog of optional packages for the GUI (self-service tab); cache icons
+        // locally so the user-context GUI can show them without server access.
         state.OptionalPackages = resp.OptionalPackages
             .Select(o => new AgentOptionalPackage
             {
@@ -234,6 +253,7 @@ public sealed class PollingWorker : BackgroundService
                 Name = o.Name,
                 Description = o.Description,
                 Version = o.Version,
+                IconPath = CacheOptionalIcon(o),
             })
             .ToList();
 

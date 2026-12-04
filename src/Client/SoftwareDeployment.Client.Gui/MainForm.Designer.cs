@@ -23,12 +23,7 @@ partial class MainForm
     private System.Windows.Forms.ColumnHeader colPkgUpdated;
     private System.Windows.Forms.ColumnHeader colPkgMsg;
     private System.Windows.Forms.TabPage tabOptional;
-    private System.Windows.Forms.ListView lvOptional;
-    private System.Windows.Forms.ColumnHeader colOptName;
-    private System.Windows.Forms.ColumnHeader colOptVersion;
-    private System.Windows.Forms.ColumnHeader colOptStatus;
-    private System.Windows.Forms.ColumnHeader colOptDesc;
-    private System.Windows.Forms.Button btnInstallOptional;
+    private System.Windows.Forms.FlowLayoutPanel flpOptional;
     private System.Windows.Forms.Button btnRefreshOptional;
     private System.Windows.Forms.Label lblOptionalInfo;
 
@@ -83,12 +78,7 @@ partial class MainForm
         this.colPkgUpdated = new System.Windows.Forms.ColumnHeader();
         this.colPkgMsg = new System.Windows.Forms.ColumnHeader();
         this.tabOptional = new System.Windows.Forms.TabPage();
-        this.lvOptional = new System.Windows.Forms.ListView();
-        this.colOptName = new System.Windows.Forms.ColumnHeader();
-        this.colOptVersion = new System.Windows.Forms.ColumnHeader();
-        this.colOptStatus = new System.Windows.Forms.ColumnHeader();
-        this.colOptDesc = new System.Windows.Forms.ColumnHeader();
-        this.btnInstallOptional = new System.Windows.Forms.Button();
+        this.flpOptional = new System.Windows.Forms.FlowLayoutPanel();
         this.btnRefreshOptional = new System.Windows.Forms.Button();
         this.lblOptionalInfo = new System.Windows.Forms.Label();
         this.tabDebug = new System.Windows.Forms.TabPage();
@@ -244,8 +234,7 @@ partial class MainForm
         //
         // tabOptional
         //
-        this.tabOptional.Controls.Add(this.lvOptional);
-        this.tabOptional.Controls.Add(this.btnInstallOptional);
+        this.tabOptional.Controls.Add(this.flpOptional);
         this.tabOptional.Controls.Add(this.btnRefreshOptional);
         this.tabOptional.Controls.Add(this.lblOptionalInfo);
         this.tabOptional.Location = new System.Drawing.Point(4, 24);
@@ -256,40 +245,15 @@ partial class MainForm
         this.tabOptional.Text = "Optionale Pakete";
         this.tabOptional.UseVisualStyleBackColor = true;
         //
-        // lvOptional
+        // flpOptional
         //
-        this.lvOptional.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] {
-            this.colOptName,
-            this.colOptVersion,
-            this.colOptStatus,
-            this.colOptDesc});
-        this.lvOptional.FullRowSelect = true;
-        this.lvOptional.GridLines = true;
-        this.lvOptional.Location = new System.Drawing.Point(10, 10);
-        this.lvOptional.MultiSelect = false;
-        this.lvOptional.Name = "lvOptional";
-        this.lvOptional.Size = new System.Drawing.Size(792, 502);
-        this.lvOptional.TabIndex = 0;
-        this.lvOptional.UseCompatibleStateImageBehavior = false;
-        this.lvOptional.View = System.Windows.Forms.View.Details;
-        this.colOptName.Text = "Paket";
-        this.colOptName.Width = 220;
-        this.colOptVersion.Text = "Version";
-        this.colOptVersion.Width = 110;
-        this.colOptStatus.Text = "Status";
-        this.colOptStatus.Width = 140;
-        this.colOptDesc.Text = "Beschreibung";
-        this.colOptDesc.Width = 300;
-        //
-        // btnInstallOptional
-        //
-        this.btnInstallOptional.Location = new System.Drawing.Point(10, 522);
-        this.btnInstallOptional.Name = "btnInstallOptional";
-        this.btnInstallOptional.Size = new System.Drawing.Size(160, 32);
-        this.btnInstallOptional.TabIndex = 1;
-        this.btnInstallOptional.Text = "Installieren";
-        this.btnInstallOptional.UseVisualStyleBackColor = true;
-        this.btnInstallOptional.Click += new System.EventHandler(this.BtnInstallOptional_Click);
+        this.flpOptional.AutoScroll = true;
+        this.flpOptional.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
+        this.flpOptional.Location = new System.Drawing.Point(10, 10);
+        this.flpOptional.Name = "flpOptional";
+        this.flpOptional.Padding = new System.Windows.Forms.Padding(6);
+        this.flpOptional.Size = new System.Drawing.Size(792, 502);
+        this.flpOptional.TabIndex = 0;
         //
         // btnRefreshOptional
         //

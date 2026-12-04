@@ -24,6 +24,9 @@ public sealed class AgentOptionalPackage
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
     public string Version { get; set; } = string.Empty;
+
+    /// <summary>Local path to the cached icon file the GUI shows, or null.</summary>
+    public string? IconPath { get; set; }
 }
 
 public sealed class AgentPackageState

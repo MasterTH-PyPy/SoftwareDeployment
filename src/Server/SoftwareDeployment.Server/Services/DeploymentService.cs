@@ -17,6 +17,7 @@ public sealed class DeploymentService(
     DeploymentDbContext db,
     IDirectoryService directory,
     SettingsService settings,
+    PackageStorage storage,
     ILogger<DeploymentService> logger)
 {
     public async Task<PollResponse> BuildPollResponseAsync(
@@ -123,13 +124,29 @@ public sealed class DeploymentService(
 
         HashSet<int> optionalSet = optionalVersions.Select(v => v.PackageId).ToHashSet();
         foreach (PackageVersionEntity v in optionalVersions)
-            response.OptionalPackages.Add(new OptionalPackageDto
+        {
+            var dto = new OptionalPackageDto
             {
                 PackageId = v.PackageId,
                 Name = v.Package.Name,
                 Description = v.Package.Description,
                 Version = v.Version,
-            });
+            };
+            if (!string.IsNullOrEmpty(v.Package.IconStoredName) && storage.Exists(v.Package.IconStoredName))
+            {
+                try
+                {
+                    byte[] bytes = await File.ReadAllBytesAsync(storage.GetPath(v.Package.IconStoredName), ct);
+                    if (bytes.Length <= 512 * 1024) // guard against oversized icons in the poll
+                    {
+                        dto.IconBase64 = Convert.ToBase64String(bytes);
+                        dto.IconExtension = Path.GetExtension(v.Package.IconFileName ?? v.Package.IconStoredName);
+                    }
+                }
+                catch { /* ignore an unreadable icon */ }
+            }
+            response.OptionalPackages.Add(dto);
+        }
 
         // An optional package already installed on this client still gets version
         // checks (auto-update to a newer current version).
