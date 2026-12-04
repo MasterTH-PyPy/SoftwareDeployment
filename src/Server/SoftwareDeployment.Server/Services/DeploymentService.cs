@@ -346,6 +346,8 @@ public sealed class DeploymentService(
                 CompletionCheckPollIntervalSeconds = s.CompletionCheckPollIntervalSeconds,
                 TimeoutSeconds = s.TimeoutSeconds,
                 UserNotice = s.UserNotice,
+                UserNoticeTitle = s.UserNoticeTitle,
+                UserNoticeWait = s.UserNoticeWait,
             })
             .ToList(),
     };
