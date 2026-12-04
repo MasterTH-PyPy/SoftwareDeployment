@@ -817,7 +817,7 @@ else
                                 <td class="actions">
                                     @if (existingP is { IsExclusion: false } a1)
                                     {
-                                        <span class="badge badge-approved">zugewiesen</span>
+                                        <span class="badge badge-approved">@(a1.IsOptional ? "optional" : "zugewiesen")</span>
                                         <button class="btn btn-sm" @onclick="() => AddAssignment(p, true)">→ Ausschließen</button>
                                         <button class="btn btn-danger btn-sm" @onclick="() => RemoveAssignment(a1.Id)">Entfernen</button>
                                     }
@@ -830,6 +830,7 @@ else
                                     else
                                     {
                                         <button class="btn btn-sm btn-primary" @onclick="() => AddAssignment(p, false)">Zuweisen</button>
+                                        <button class="btn btn-sm" @onclick="() => AddAssignment(p, false, true)">Optional</button>
                                         <button class="btn btn-sm" @onclick="() => AddAssignment(p, true)">Ausschließen</button>
                                     }
                                 </td>
@@ -861,7 +862,7 @@ else
                                 @{ var existing = ClientAssignment(c.Id); }
                                 @if (existing is { IsExclusion: false })
                                 {
-                                    <span class="badge badge-approved">zugewiesen</span>
+                                    <span class="badge badge-approved">@(existing.IsOptional ? "optional" : "zugewiesen")</span>
                                     <button class="btn btn-sm" @onclick="() => AddClientAssignment(c, true)">→ Ausschließen</button>
                                     <button class="btn btn-danger btn-sm" @onclick="() => RemoveAssignment(existing.Id)">Entfernen</button>
                                 }
@@ -874,6 +875,7 @@ else
                                 else
                                 {
                                     <button class="btn btn-sm btn-primary" @onclick="() => AddClientAssignment(c, false)">Zuweisen</button>
+                                    <button class="btn btn-sm" @onclick="() => AddClientAssignment(c, false, true)">Optional</button>
                                     <button class="btn btn-sm" @onclick="() => AddClientAssignment(c, true)">Ausschließen</button>
                                 }
                             </td>
@@ -900,6 +902,10 @@ else
                                 @if (a.IsExclusion)
                                 {
                                     <span class="badge badge-pending">Ausschluss</span>
+                                }
+                                else if (a.IsOptional)
+                                {
+                                    <span class="badge badge-approved">Optional</span>
                                 }
                                 else
                                 {
@@ -2154,9 +2160,13 @@ else
         _searchResults = Ad.Search(type, _searchTerm, 50).ToList();
     }
 
-    private async Task AddAssignment(DirectoryPrincipal p, bool isExclusion)
+    private static string AssignVerb(bool isExclusion, bool isOptional) =>
+        isExclusion ? "Paket ausgeschlossen" : isOptional ? "Paket optional zugewiesen" : "Paket zugewiesen";
+
+    private async Task AddAssignment(DirectoryPrincipal p, bool isExclusion, bool isOptional = false)
     {
         if (!_isSuper) return;
+        bool optional = !isExclusion && isOptional;
         await using var db = await DbFactory.CreateDbContextAsync();
         var existing = await db.Assignments.FirstOrDefaultAsync(a => a.PackageId == Id && a.TargetSid == p.Sid);
         if (existing is null)
@@ -2168,23 +2178,26 @@ else
                 TargetSid = p.Sid,
                 TargetName = p.DisplayName,
                 IsExclusion = isExclusion,
+                IsOptional = optional,
                 CreatedAtUtc = DateTime.UtcNow,
             });
         }
         else
         {
             existing.IsExclusion = isExclusion; // re-pick include/exclude for the same target
+            existing.IsOptional = optional;
             existing.TargetName = p.DisplayName;
         }
         await db.SaveChangesAsync();
-        await Audit.LogAsync(isExclusion ? "Paket ausgeschlossen" : "Paket zugewiesen",
+        await Audit.LogAsync(AssignVerb(isExclusion, optional),
             _package?.Name, $"{TargetLabel(p.Kind)} {p.DisplayName}");
         await LoadAsync();
     }
 
-    private async Task AddClientAssignment(ClientEntity c, bool isExclusion)
+    private async Task AddClientAssignment(ClientEntity c, bool isExclusion, bool isOptional = false)
     {
         if (!_isSuper) return;
+        bool optional = !isExclusion && isOptional;
         string sid = c.Id.ToString();
         await using var db = await DbFactory.CreateDbContextAsync();
         var existing = await db.Assignments.FirstOrDefaultAsync(a => a.PackageId == Id && a.TargetSid == sid);
@@ -2197,16 +2210,18 @@ else
                 TargetSid = sid,
                 TargetName = c.MachineName,
                 IsExclusion = isExclusion,
+                IsOptional = optional,
                 CreatedAtUtc = DateTime.UtcNow,
             });
         }
         else
         {
             existing.IsExclusion = isExclusion;
+            existing.IsOptional = optional;
             existing.TargetName = c.MachineName;
         }
         await db.SaveChangesAsync();
-        await Audit.LogAsync(isExclusion ? "Paket ausgeschlossen" : "Paket zugewiesen",
+        await Audit.LogAsync(AssignVerb(isExclusion, optional),
             _package?.Name, $"Client (direkt) {c.MachineName}");
         await LoadAsync();
     }

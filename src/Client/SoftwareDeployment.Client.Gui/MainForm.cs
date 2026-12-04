@@ -28,12 +28,13 @@ public partial class MainForm : Form
         Text = ResolveProductName();
 
         _timer = new System.Windows.Forms.Timer { Interval = 3000 };
-        _timer.Tick += (_, _) => { RefreshStatus(); RefreshPackages(); };
+        _timer.Tick += (_, _) => { RefreshStatus(); RefreshPackages(); RefreshOptional(); };
 
         Load += async (_, _) =>
         {
             RefreshStatus();
             RefreshPackages();
+            RefreshOptional();
             RefreshLog();
             _timer.Start();
             await CheckServerAsync();
@@ -207,6 +208,55 @@ public partial class MainForm : Form
         finally
         {
             lvPackages.EndUpdate();
+        }
+    }
+
+    // ---- optional (self-service) packages --------------------------------
+    private void RefreshOptional()
+    {
+        AgentState st = AgentStateStore.Load();
+        lvOptional.BeginUpdate();
+        try
+        {
+            lvOptional.Items.Clear();
+            foreach (AgentOptionalPackage o in st.OptionalPackages.OrderBy(o => o.Name))
+            {
+                AgentPackageState? installed = st.Packages.FirstOrDefault(p => p.PackageId == o.PackageId);
+                string status = installed is { Status: InstallResultStatus.Success }
+                    ? $"Installiert ({installed.Version})"
+                    : "Verfügbar";
+                var item = new ListViewItem(o.Name) { Tag = o.PackageId };
+                item.SubItems.Add(o.Version);
+                item.SubItems.Add(status);
+                item.SubItems.Add(o.Description ?? "");
+                lvOptional.Items.Add(item);
+            }
+        }
+        finally
+        {
+            lvOptional.EndUpdate();
+        }
+    }
+
+    private void BtnInstallOptional_Click(object? sender, EventArgs e)
+    {
+        if (lvOptional.SelectedItems.Count == 0 || lvOptional.SelectedItems[0].Tag is not int packageId)
+        {
+            lblOptionalInfo.ForeColor = Color.FromArgb(185, 28, 28);
+            lblOptionalInfo.Text = "Bitte ein Paket auswählen.";
+            return;
+        }
+        string name = lvOptional.SelectedItems[0].Text;
+        try
+        {
+            OptionalRequests.Write(packageId);
+            lblOptionalInfo.ForeColor = Color.FromArgb(22, 128, 60);
+            lblOptionalInfo.Text = $"'{name}' wird beim nächsten Abgleich installiert.";
+        }
+        catch (Exception ex)
+        {
+            lblOptionalInfo.ForeColor = Color.FromArgb(185, 28, 28);
+            lblOptionalInfo.Text = "Anforderung fehlgeschlagen: " + ex.Message;
         }
     }
 
