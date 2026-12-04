@@ -9,6 +9,7 @@ namespace SoftwareDeployment.Client.Gui;
 public partial class MainForm : Form
 {
     private readonly System.Windows.Forms.Timer _timer;
+    private string _optionalSignature = "";
     private string _liveStatus = "";
     private List<DeploymentTaskDto> _pendingTasks = new();
 
@@ -215,43 +216,127 @@ public partial class MainForm : Form
     private void RefreshOptional()
     {
         AgentState st = AgentStateStore.Load();
-        lvOptional.BeginUpdate();
+
+        // Rebuild tiles only when the catalog/install state actually changed, so the
+        // 3s timer doesn't thrash (and leak icon images) on every tick.
+        string signature = string.Join("|", st.OptionalPackages
+            .OrderBy(o => o.PackageId)
+            .Select(o => $"{o.PackageId}:{o.Version}:{o.IconPath}:" +
+                         (st.Packages.Any(p => p.PackageId == o.PackageId && p.Status == InstallResultStatus.Success && p.Version == o.Version) ? "1" : "0")));
+        if (signature == _optionalSignature) return;
+        _optionalSignature = signature;
+
+        flpOptional.SuspendLayout();
         try
         {
-            lvOptional.Items.Clear();
+            foreach (Control old in flpOptional.Controls)
+            {
+                foreach (Control child in old.Controls)
+                    if (child is PictureBox pb && pb.Image is not null) pb.Image.Dispose();
+                old.Dispose();
+            }
+            flpOptional.Controls.Clear();
+
             foreach (AgentOptionalPackage o in st.OptionalPackages.OrderBy(o => o.Name))
             {
                 AgentPackageState? installed = st.Packages.FirstOrDefault(p => p.PackageId == o.PackageId);
-                string status = installed is { Status: InstallResultStatus.Success }
-                    ? $"Installiert ({installed.Version})"
-                    : "Verfügbar";
-                var item = new ListViewItem(o.Name) { Tag = o.PackageId };
-                item.SubItems.Add(o.Version);
-                item.SubItems.Add(status);
-                item.SubItems.Add(o.Description ?? "");
-                lvOptional.Items.Add(item);
+                bool isInstalled = installed is { Status: InstallResultStatus.Success }
+                                   && string.Equals(installed.Version, o.Version, StringComparison.OrdinalIgnoreCase);
+                flpOptional.Controls.Add(BuildOptionalTile(o, isInstalled, installed?.Version));
             }
+
+            if (flpOptional.Controls.Count == 0)
+                flpOptional.Controls.Add(new Label
+                {
+                    Text = "Keine optionalen Pakete verfügbar.",
+                    AutoSize = true,
+                    ForeColor = Color.Gray,
+                    Margin = new Padding(8),
+                });
         }
         finally
         {
-            lvOptional.EndUpdate();
+            flpOptional.ResumeLayout();
         }
     }
 
-    private void BtnInstallOptional_Click(object? sender, EventArgs e)
+    private Control BuildOptionalTile(AgentOptionalPackage o, bool isInstalled, string? installedVersion)
     {
-        if (lvOptional.SelectedItems.Count == 0 || lvOptional.SelectedItems[0].Tag is not int packageId)
+        var tile = new Panel
         {
-            lblOptionalInfo.ForeColor = Color.FromArgb(185, 28, 28);
-            lblOptionalInfo.Text = "Bitte ein Paket auswählen.";
-            return;
+            Width = 150,
+            Height = 172,
+            Margin = new Padding(8),
+            BorderStyle = BorderStyle.FixedSingle,
+        };
+
+        var pic = new PictureBox
+        {
+            Size = new Size(64, 64),
+            Location = new Point((tile.Width - 64) / 2, 12),
+            SizeMode = PictureBoxSizeMode.Zoom,
+        };
+        try
+        {
+            if (!string.IsNullOrEmpty(o.IconPath) && File.Exists(o.IconPath))
+            {
+                // Copy into a bitmap so the icon file is not left locked.
+                using var tmp = Image.FromFile(o.IconPath);
+                pic.Image = new Bitmap(tmp);
+            }
         }
-        string name = lvOptional.SelectedItems[0].Text;
+        catch { /* ignore an unreadable icon */ }
+
+        var name = new Label
+        {
+            Text = o.Name,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Location = new Point(6, 82),
+            Size = new Size(tile.Width - 12, 34),
+        };
+        var status = new Label
+        {
+            Text = isInstalled ? $"Installiert ({installedVersion})" : $"v{o.Version}",
+            TextAlign = ContentAlignment.MiddleCenter,
+            ForeColor = isInstalled ? Color.FromArgb(22, 128, 60) : Color.Gray,
+            Location = new Point(6, 118),
+            Size = new Size(tile.Width - 12, 18),
+        };
+        var btn = new Button
+        {
+            Text = isInstalled ? "Installiert" : "Installieren",
+            Enabled = !isInstalled,
+            Location = new Point(12, 140),
+            Size = new Size(tile.Width - 24, 26),
+        };
+
+        int packageId = o.PackageId;
+        string pkgName = o.Name;
+        void Install(object? s, EventArgs e) => InstallOptional(packageId, pkgName);
+        btn.Click += Install;
+        if (!isInstalled)
+        {
+            pic.Cursor = Cursors.Hand;
+            pic.Click += Install;
+            name.Cursor = Cursors.Hand;
+            name.Click += Install;
+        }
+
+        tile.Controls.Add(pic);
+        tile.Controls.Add(name);
+        tile.Controls.Add(status);
+        tile.Controls.Add(btn);
+        return tile;
+    }
+
+    private void InstallOptional(int packageId, string name)
+    {
         try
         {
             OptionalRequests.Write(packageId);
             lblOptionalInfo.ForeColor = Color.FromArgb(22, 128, 60);
-            lblOptionalInfo.Text = $"'{name}' wird beim nächsten Abgleich installiert.";
+            lblOptionalInfo.Text = $"'{name}' wird installiert …";
         }
         catch (Exception ex)
         {
@@ -273,6 +358,7 @@ public partial class MainForm : Form
             lblOptionalInfo.ForeColor = Color.FromArgb(185, 28, 28);
             lblOptionalInfo.Text = "Abgleich fehlgeschlagen: " + ex.Message;
         }
+        _optionalSignature = ""; // force a rebuild
         RefreshOptional();
     }
 

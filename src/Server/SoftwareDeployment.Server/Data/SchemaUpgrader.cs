@@ -59,6 +59,8 @@ public static class SchemaUpgrader
         ("Assignments", "IsExclusion", "INTEGER NOT NULL DEFAULT 0"),
         ("Assignments", "IsOptional", "INTEGER NOT NULL DEFAULT 0"),
         ("Packages", "IsOptional", "INTEGER NOT NULL DEFAULT 0"),
+        ("Packages", "IconStoredName", "TEXT"),
+        ("Packages", "IconFileName", "TEXT"),
         ("PackageVersions", "PayloadIsInlineScript", "INTEGER NOT NULL DEFAULT 0"),
         ("PackageSteps", "SourceType", "INTEGER NOT NULL DEFAULT 0"),
         ("PackageSteps", "PayloadFileName", "TEXT NOT NULL DEFAULT ''"),

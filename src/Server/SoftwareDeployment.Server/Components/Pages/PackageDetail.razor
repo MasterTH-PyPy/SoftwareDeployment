@@ -66,6 +66,30 @@ else
         </div>
         @if (_canEdit)
         {
+            <div class="field-row" style="margin-top:.5rem;">
+                <div class="field">
+                    <div class="checkbox">
+                        <input type="checkbox" id="pkgOptional" checked="@_package.IsOptional" @onchange="ToggleOptional" />
+                        <label for="pkgOptional" style="margin:0;">Optionales Paket (Self-Service / App-Store)</label>
+                    </div>
+                    <span class="muted" style="font-size:.8rem;">Wird allen Clients zur Selbstinstallation angeboten, statt automatisch verteilt zu werden.</span>
+                </div>
+                <div class="field">
+                    <label>App-Symbol (PNG/ICO, Kachel beim Nutzer)</label>
+                    @if (!string.IsNullOrEmpty(_package.IconFileName))
+                    {
+                        <div class="muted" style="margin-bottom:.3rem;">
+                            Symbol: @_package.IconFileName
+                            <button class="btn btn-sm" @onclick="RemoveIcon">Entfernen</button>
+                        </div>
+                    }
+                    <InputFile OnChange="UploadIcon" accept=".png,.ico,.jpg,.jpeg" />
+                    @if (_iconError is not null)
+                    {
+                        <div class="alert alert-warning" style="margin-top:.3rem;">@_iconError</div>
+                    }
+                </div>
+            </div>
             <button class="btn btn-danger btn-sm" @onclick="DeletePackage">Paket löschen</button>
         }
     </div>
@@ -1116,6 +1140,60 @@ else
         await using var db = await DbFactory.CreateDbContextAsync();
         var p = await db.Packages.FindAsync(Id);
         if (p is not null) { p.IsEnabled = enabled; await db.SaveChangesAsync(); }
+        await LoadAsync();
+    }
+
+    private string? _iconError;
+
+    private async Task ToggleOptional(ChangeEventArgs e)
+    {
+        if (!_canEdit) return;
+        bool optional = (bool)(e.Value ?? false);
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var p = await db.Packages.FindAsync(Id);
+        if (p is not null) { p.IsOptional = optional; await db.SaveChangesAsync(); }
+        await LoadAsync();
+    }
+
+    private async Task UploadIcon(InputFileChangeEventArgs e)
+    {
+        if (!_canEdit) return;
+        _iconError = null;
+        var file = e.File;
+        if (file is null) return;
+        if (file.Size > 1_000_000) { _iconError = "Symbol zu groß (max. 1 MB)."; return; }
+
+        try
+        {
+            StoredPayload stored;
+            await using (var s = file.OpenReadStream(1_000_000))
+                stored = await Storage.SaveAsync(s);
+
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var p = await db.Packages.FindAsync(Id);
+            if (p is null) return;
+            if (!string.IsNullOrEmpty(p.IconStoredName)) Storage.Delete(p.IconStoredName);
+            p.IconStoredName = stored.StoredName;
+            p.IconFileName = file.Name;
+            await db.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            _iconError = "Upload fehlgeschlagen: " + ex.Message;
+        }
+        await LoadAsync();
+    }
+
+    private async Task RemoveIcon()
+    {
+        if (!_canEdit) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var p = await db.Packages.FindAsync(Id);
+        if (p is null) return;
+        if (!string.IsNullOrEmpty(p.IconStoredName)) Storage.Delete(p.IconStoredName);
+        p.IconStoredName = null;
+        p.IconFileName = null;
+        await db.SaveChangesAsync();
         await LoadAsync();
     }
 

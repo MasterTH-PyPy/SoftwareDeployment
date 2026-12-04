@@ -51,6 +51,12 @@ public sealed class PackageEntity
     /// </summary>
     public bool IsOptional { get; set; }
 
+    /// <summary>Stored name of an optional icon (PNG/ICO) shown as the app tile; null = none.</summary>
+    public string? IconStoredName { get; set; }
+
+    /// <summary>Original icon file name (for the extension / display).</summary>
+    public string? IconFileName { get; set; }
+
     /// <summary>
     /// Account that created the package. Null = created by a super-admin / system
     /// (always global). A group-admin's packages carry their user id.
