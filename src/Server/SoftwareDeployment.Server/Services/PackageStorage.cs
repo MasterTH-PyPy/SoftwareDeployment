@@ -74,6 +74,27 @@ public sealed class PackageStorage
 
     public bool Exists(string storedName) => File.Exists(GetPath(storedName));
 
+    /// <summary>
+    /// Lists the file entries (not directories) inside a stored ZIP archive, sorted.
+    /// Returns an empty list if the file is missing or not a readable ZIP.
+    /// </summary>
+    public IReadOnlyList<string> ListArchiveEntries(string storedName)
+    {
+        try
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(GetPath(storedName));
+            return zip.Entries
+                .Where(e => !string.IsNullOrEmpty(e.Name)) // skip directory entries
+                .Select(e => e.FullName)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
     public Stream OpenRead(string storedName)
         => new FileStream(GetPath(storedName), FileMode.Open, FileAccess.Read, FileShare.Read,
                           bufferSize: 1 << 20, useAsync: true);

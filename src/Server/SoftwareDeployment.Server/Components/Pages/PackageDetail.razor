@@ -572,10 +572,30 @@ else
                                                 @if (_stepSourceType == "ArchiveFile")
                                                 {
                                                     <div class="field-row">
-                                                        <div class="field">
-                                                            <label>Auszuführende Datei</label>
-                                                            <input type="text" @bind="_stepCommandFile" placeholder="z. B. TeamViewer_Host.msi (im Archiv dieser Version)" />
-                                                        </div>
+                                                        @if (_archiveFiles.Count > 0)
+                                                        {
+                                                            <div class="field">
+                                                                <label>Auszuführende Datei (aus dem Archiv)</label>
+                                                                <select @bind="_stepCommandFile">
+                                                                    <option value="">— bitte wählen —</option>
+                                                                    @if (!string.IsNullOrEmpty(_stepCommandFile) && !_archiveFiles.Contains(_stepCommandFile))
+                                                                    {
+                                                                        <option value="@_stepCommandFile">@_stepCommandFile (manuell)</option>
+                                                                    }
+                                                                    @foreach (var f in _archiveFiles)
+                                                                    {
+                                                                        <option value="@f">@f</option>
+                                                                    }
+                                                                </select>
+                                                            </div>
+                                                        }
+                                                        else
+                                                        {
+                                                            <div class="field">
+                                                                <label>Auszuführende Datei</label>
+                                                                <input type="text" @bind="_stepCommandFile" placeholder="z. B. TeamViewer_Host.msi (im Archiv dieser Version)" />
+                                                            </div>
+                                                        }
                                                         <div class="field">
                                                             <label>Argumente</label>
                                                             <input type="text" @bind="_stepArguments" placeholder="/qn" />
@@ -898,6 +918,7 @@ else
     private int _stepCheckPollSeconds = 5;
     private int _stepTimeoutSeconds = 60;
     private string _stepUserNotice = "";
+    private List<string> _archiveFiles = new();
     private bool _stepPayloadIsArchive;
     private string _stepInlineScript = "";
     private ChunkedFileInput? _stepFileInput;
@@ -1653,8 +1674,23 @@ else
         _stepError = null;
     }
 
+    /// <summary>Loads the runnable files (.msi/.exe/...) from the version's archive
+    /// payload, so a step's "Datei im Archiv" can be picked from a dropdown.</summary>
+    private void LoadArchiveFiles(int versionId)
+    {
+        _archiveFiles = new();
+        var v = _versions.FirstOrDefault(x => x.Id == versionId);
+        if (v is null || !v.PayloadIsArchive || string.IsNullOrEmpty(v.PayloadStoredName)) return;
+
+        var all = Storage.ListArchiveEntries(v.PayloadStoredName);
+        string[] exts = { ".msi", ".exe", ".bat", ".cmd", ".ps1", ".msp" };
+        var runnable = all.Where(f => exts.Any(e => f.EndsWith(e, StringComparison.OrdinalIgnoreCase))).ToList();
+        _archiveFiles = runnable.Count > 0 ? runnable : all.ToList();
+    }
+
     private void BeginAddStep(int versionId)
     {
+        LoadArchiveFiles(versionId);
         _stepsVersionId = versionId;
         _stepFormOpen = true;
         _stepEditId = null;
@@ -1680,6 +1716,7 @@ else
 
     private async Task BeginEditStep(int versionId, PackageStepEntity s)
     {
+        LoadArchiveFiles(versionId);
         _stepsVersionId = versionId;
         _stepFormOpen = true;
         _stepEditId = s.Id;
