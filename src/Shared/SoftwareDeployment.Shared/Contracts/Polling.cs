@@ -18,6 +18,9 @@ public sealed class PollRequest
 
     /// <summary>What the client currently believes is installed (package id -> version).</summary>
     public List<InstalledPackageDto> InstalledPackages { get; set; } = new();
+
+    /// <summary>Package ids the user asked to install from the optional-packages list.</summary>
+    public List<int> RequestedOptionalPackageIds { get; set; } = new();
 }
 
 public sealed class InstalledPackageDto
@@ -27,6 +30,15 @@ public sealed class InstalledPackageDto
 }
 
 /// <summary>Server response to a poll.</summary>
+/// <summary>An optional (self-service) package offered to a client.</summary>
+public sealed class OptionalPackageDto
+{
+    public int PackageId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public string Version { get; set; } = string.Empty;
+}
+
 public sealed class PollResponse
 {
     /// <summary>Current approval state. While Pending/Rejected, Tasks is empty.</summary>
@@ -37,6 +49,9 @@ public sealed class PollResponse
 
     /// <summary>Packages that need to be (re)installed on this client right now.</summary>
     public List<DeploymentTaskDto> Tasks { get; set; } = new();
+
+    /// <summary>Optional packages offered to this client for self-service installation.</summary>
+    public List<OptionalPackageDto> OptionalPackages { get; set; } = new();
 
     /// <summary>Agent self-update offered by the server, or null if none/disabled.</summary>
     public AgentUpdateDto? AgentUpdate { get; set; }

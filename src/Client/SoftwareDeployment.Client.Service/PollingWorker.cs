@@ -187,6 +187,8 @@ public sealed class PollingWorker : BackgroundService
                 .Where(p => p.Status == InstallResultStatus.Success)
                 .Select(p => new InstalledPackageDto { PackageId = p.PackageId, Version = p.Version })
                 .ToList(),
+            // One-shot optional installs the user requested in the GUI since last poll.
+            RequestedOptionalPackageIds = OptionalRequests.ReadAndClear(),
         };
 
         PollResponse resp = await api.PollAsync(pollRequest, ct);
@@ -195,6 +197,17 @@ public sealed class PollingWorker : BackgroundService
         state.PollIntervalSeconds = resp.PollIntervalSeconds;
         state.LastPollUtc = DateTime.UtcNow;
         state.LastError = null;
+
+        // Catalog of optional packages for the GUI (self-service tab).
+        state.OptionalPackages = resp.OptionalPackages
+            .Select(o => new AgentOptionalPackage
+            {
+                PackageId = o.PackageId,
+                Name = o.Name,
+                Description = o.Description,
+                Version = o.Version,
+            })
+            .ToList();
 
         if (resp.Status != ClientApprovalStatus.Approved)
         {

@@ -57,6 +57,7 @@ public static class SchemaUpgrader
         ("Clients", "CertificateSubject", "TEXT NULL"),
         ("Clients", "CertificateNotAfterUtc", "TEXT NULL"),
         ("Assignments", "IsExclusion", "INTEGER NOT NULL DEFAULT 0"),
+        ("Assignments", "IsOptional", "INTEGER NOT NULL DEFAULT 0"),
         ("PackageVersions", "PayloadIsInlineScript", "INTEGER NOT NULL DEFAULT 0"),
         ("PackageSteps", "SourceType", "INTEGER NOT NULL DEFAULT 0"),
         ("PackageSteps", "PayloadFileName", "TEXT NOT NULL DEFAULT ''"),

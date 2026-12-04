@@ -12,6 +12,18 @@ public sealed class AgentState
     public int PollIntervalSeconds { get; set; } = 300;
     public string? LastError { get; set; }
     public List<AgentPackageState> Packages { get; set; } = new();
+
+    /// <summary>Optional (self-service) packages offered to this client, from the server.</summary>
+    public List<AgentOptionalPackage> OptionalPackages { get; set; } = new();
+}
+
+/// <summary>An optional package the user can install from the GUI on demand.</summary>
+public sealed class AgentOptionalPackage
+{
+    public int PackageId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public string Version { get; set; } = string.Empty;
 }
 
 public sealed class AgentPackageState

@@ -280,6 +280,13 @@ public sealed class AssignmentEntity
     /// </summary>
     public bool IsExclusion { get; set; }
 
+    /// <summary>
+    /// When true, this (include) assignment OFFERS the package for self-service
+    /// instead of installing it automatically: covered clients see it in their
+    /// optional-packages list and install it on demand. Ignored on exclusions.
+    /// </summary>
+    public bool IsOptional { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 }
 
