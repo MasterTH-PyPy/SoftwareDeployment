@@ -295,18 +295,9 @@ public sealed class InstallRunner(DeploymentApiClient api)
                     Phase = phase, ExitCode = exitCode, Message = message,
                 });
 
-            // Optional: warn the logged-on user before the step runs (e.g. a window
-            // they have to click "Zulassen" on). Branded with the server-configured
-            // sender; never fails the step.
-            if (!string.IsNullOrWhiteSpace(step.UserNotice))
-            {
-                string noticeTitle = string.IsNullOrWhiteSpace(step.UserNoticeTitle)
-                    ? task.NoticeSender ?? ""
-                    : step.UserNoticeTitle!;
-                AgentLog.Info($"Benutzer-Hinweis vor Step {step.StepOrder} '{step.Name}'.");
-                try { UserSessionNotice.Show(noticeTitle, step.UserNotice, step.UserNoticeWait); }
-                catch (Exception ex) { AgentLog.Warn("Benutzer-Hinweis fehlgeschlagen: " + ex.Message); }
-            }
+            // Optional user notice shown before the step (e.g. a window they have to
+            // click "Zulassen" on). The "after" variant runs once the step succeeded.
+            if (!step.UserNoticeAfter) ShowStepNotice(task, step);
 
             string commandPath;
             string stepWorkDir = workDir;
@@ -412,9 +403,27 @@ public sealed class InstallRunner(DeploymentApiClient api)
                 ? "Timeout – weiter" : "OK", exitCode, checkNote ?? Trim(output));
 
             AgentLog.Info($"{task.PackageName} {task.Version}: Step {step.StepOrder} '{step.Name}' abgeschlossen.");
+
+            // Optional user notice shown after the step completed.
+            if (step.UserNoticeAfter) ShowStepNotice(task, step);
         }
 
         return (InstallResultStatus.Success, lastExitCode, Trim(log.ToString()));
+    }
+
+    /// <summary>
+    /// Shows a step's optional user notice in the interactive session, branded with the
+    /// step's own title or (if empty) the task's notice sender. Never throws.
+    /// </summary>
+    private static void ShowStepNotice(DeploymentTaskDto task, DeploymentStepDto step)
+    {
+        if (string.IsNullOrWhiteSpace(step.UserNotice)) return;
+        string title = string.IsNullOrWhiteSpace(step.UserNoticeTitle)
+            ? task.NoticeSender ?? ""
+            : step.UserNoticeTitle!;
+        AgentLog.Info($"Benutzer-Hinweis ({(step.UserNoticeAfter ? "nach" : "vor")}) Step {step.StepOrder} '{step.Name}'.");
+        try { UserSessionNotice.Show(title, step.UserNotice, step.UserNoticeWait); }
+        catch (Exception ex) { AgentLog.Warn("Benutzer-Hinweis fehlgeschlagen: " + ex.Message); }
     }
 
     /// <summary>

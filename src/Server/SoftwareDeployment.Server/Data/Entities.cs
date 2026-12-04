@@ -244,6 +244,12 @@ public sealed class PackageStepEntity
     /// before running this step; otherwise it shows the notice and continues.
     /// </summary>
     public bool UserNoticeWait { get; set; }
+
+    /// <summary>True = show the notice after the step completed; false = before it runs.</summary>
+    public bool UserNoticeAfter { get; set; }
+
+    /// <summary>Disabled steps are skipped entirely (install and debug runs).</summary>
+    public bool IsEnabled { get; set; } = true;
 }
 
 /// <summary>Links a package to an AD principal (computer / group / user) by SID.</summary>

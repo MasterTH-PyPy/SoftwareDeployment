@@ -236,4 +236,7 @@ public sealed class DeploymentStepDto
 
     /// <summary>When true, block until the user acknowledges the notice before running the step.</summary>
     public bool UserNoticeWait { get; set; }
+
+    /// <summary>True = show the notice after the step; false = before it runs.</summary>
+    public bool UserNoticeAfter { get; set; }
 }
