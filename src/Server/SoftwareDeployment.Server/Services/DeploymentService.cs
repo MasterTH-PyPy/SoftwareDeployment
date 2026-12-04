@@ -296,10 +296,10 @@ public sealed class DeploymentService(
         // Stamp the user-notice sender (shown on any step notice dialog) on every task.
         if (response.Tasks.Count > 0)
         {
-            SettingsEntity cfg = await settings.GetAsync(ct);
-            string noticeSender = string.IsNullOrWhiteSpace(cfg.NoticeSender)
-                ? cfg.OrganizationName
-                : cfg.NoticeSender!.Trim();
+            SettingsEntity noticeSettings = await settings.GetAsync(ct);
+            string noticeSender = string.IsNullOrWhiteSpace(noticeSettings.NoticeSender)
+                ? noticeSettings.OrganizationName
+                : noticeSettings.NoticeSender!.Trim();
             foreach (DeploymentTaskDto t in response.Tasks)
                 t.NoticeSender = noticeSender;
         }
