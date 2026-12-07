@@ -13,42 +13,6 @@ public static class AgentUpdater
 {
     private static readonly TimeSpan RetryCooldown = TimeSpan.FromHours(1);
 
-    /// <summary>Process name (no extension) of the user-session GUI.</summary>
-    private const string GuiProcessName = "SoftwareDeployment.Agent.Gui";
-
-    /// <summary>GUI executable file name, launched in the interactive session.</summary>
-    private const string GuiExeName = "SoftwareDeployment.Agent.Gui.exe";
-
-    /// <summary>
-    /// Marker dropped before an update when the GUI was open, so the freshly
-    /// restarted service re-opens the GUI in the user's session (the updater has
-    /// to close it first — a running GUI locks its own exe and the shared DLLs).
-    /// </summary>
-    private static string RelaunchGuiFlag => Path.Combine(AgentPaths.BaseDir, "update", "relaunch-gui.flag");
-
-    /// <summary>
-    /// Called once on service startup: if an update closed the GUI to replace its
-    /// files, bring it back up in the active console session. No-op otherwise.
-    /// </summary>
-    public static void RelaunchGuiIfFlagged()
-    {
-        try
-        {
-            if (!File.Exists(RelaunchGuiFlag)) return;
-            File.Delete(RelaunchGuiFlag);
-            if (!OperatingSystem.IsWindows()) return;
-            string guiExe = Path.Combine(AppContext.BaseDirectory, GuiExeName);
-            ProcessLauncher.StartInActiveSession(guiExe);
-        }
-        catch { /* best effort; the user can always reopen the GUI */ }
-    }
-
-    private static bool IsGuiRunning()
-    {
-        try { return System.Diagnostics.Process.GetProcessesByName(GuiProcessName).Length > 0; }
-        catch { return false; }
-    }
-
     /// <summary>True if the offered version is a valid, strictly newer version.</summary>
     public static bool IsNewer(string offeredVersion)
     {
@@ -97,13 +61,6 @@ public static class AgentUpdater
             string installDir = AppContext.BaseDirectory.TrimEnd('\\');
             string script = WriteUpdaterScript(stageDir, filesDir, installDir);
 
-            // If the GUI is open it locks its own exe and the shared DLLs; the updater
-            // closes it first, so remember to bring it back once the service restarts.
-            if (IsGuiRunning())
-            {
-                try { File.WriteAllText(RelaunchGuiFlag, "1"); } catch { /* best effort */ }
-            }
-
             AgentLog.Info($"Agent-Update {update.Version}: Updater wird gestartet (Dienst wird neu gestartet).");
             LaunchDetached(script, stageDir);
             return true;
@@ -120,9 +77,9 @@ public static class AgentUpdater
         string scriptPath = Path.Combine(stageDir, "apply.cmd");
         string svc = DeploymentConstants.ClientServiceName;
 
-        // Stop service, wait until stopped, close the GUI (it locks its own exe and the
-        // shared DLLs, which would otherwise be skipped), copy files, start service
-        // again. The restarted service reopens the GUI if the relaunch flag is set.
+        // Stop service, wait until stopped, copy files, start service again. The GUI
+        // runs from a per-version shadow copy (see ShadowLauncher), so it never locks
+        // the installed binaries and an open GUI no longer blocks the update.
         string content =
             "@echo off\r\n" +
             "setlocal\r\n" +
@@ -133,8 +90,6 @@ public static class AgentUpdater
             "  timeout /t 2 /nobreak >nul\r\n" +
             "  goto waitstop\r\n" +
             ")\r\n" +
-            $"taskkill /im {GuiExeName} /f /t >nul 2>&1\r\n" +
-            "timeout /t 1 /nobreak >nul\r\n" +
             $"xcopy \"{filesDir}\\*\" \"{installDir}\\\" /e /y /i /c /r /h >nul 2>&1\r\n" +
             $"net start {svc} >nul 2>&1\r\n" +
             "endlocal\r\n";
