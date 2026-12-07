@@ -31,6 +31,9 @@ public sealed class PollingWorker : BackgroundService
         AgentPaths.EnsureCreated();
         AgentLog.Info("Agent-Dienst gestartet.");
 
+        // If a self-update just closed the GUI to replace its files, bring it back.
+        AgentUpdater.RelaunchGuiIfFlagged();
+
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailability;
         StartRunNowWaiter(stoppingToken);
