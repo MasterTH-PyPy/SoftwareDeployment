@@ -17,7 +17,6 @@ public sealed class DeploymentService(
     DeploymentDbContext db,
     IDirectoryService directory,
     SettingsService settings,
-    PackageStorage storage,
     ILogger<DeploymentService> logger)
 {
     public async Task<PollResponse> BuildPollResponseAsync(
@@ -132,18 +131,13 @@ public sealed class DeploymentService(
                 Description = v.Package.Description,
                 Version = v.Version,
             };
-            if (!string.IsNullOrEmpty(v.Package.IconStoredName) && storage.Exists(v.Package.IconStoredName))
+            // The icon itself is fetched on demand via ApiRoutes.PackageIcon; the poll
+            // only carries an opaque version token (the stored name, which is a fresh
+            // GUID per upload) so the agent refetches exactly when the icon changed.
+            if (!string.IsNullOrEmpty(v.Package.IconStoredName))
             {
-                try
-                {
-                    byte[] bytes = await File.ReadAllBytesAsync(storage.GetPath(v.Package.IconStoredName), ct);
-                    if (bytes.Length <= 512 * 1024) // guard against oversized icons in the poll
-                    {
-                        dto.IconBase64 = Convert.ToBase64String(bytes);
-                        dto.IconExtension = Path.GetExtension(v.Package.IconFileName ?? v.Package.IconStoredName);
-                    }
-                }
-                catch { /* ignore an unreadable icon */ }
+                dto.IconVersion = v.Package.IconStoredName;
+                dto.IconExtension = Path.GetExtension(v.Package.IconFileName ?? v.Package.IconStoredName);
             }
             response.OptionalPackages.Add(dto);
         }

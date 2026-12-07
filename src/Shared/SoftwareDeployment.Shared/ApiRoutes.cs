@@ -29,6 +29,12 @@ public static class ApiRoutes
 
     public static string StepPayload(int stepId) => $"{ApiBase}/steps/{stepId}/payload";
 
+    /// <summary>GET — download an optional package's app icon on demand (so icon
+    /// bytes never ride along in the poll). Placeholder: {packageId}.</summary>
+    public const string PackageIconTemplate = ApiBase + "/packages/{packageId}/icon";
+
+    public static string PackageIcon(int packageId) => $"{ApiBase}/packages/{packageId}/icon";
+
     /// <summary>GET — download the current agent self-update payload (a .zip of the agent files).</summary>
     public const string AgentUpdate = ApiBase + "/agent/update";
 

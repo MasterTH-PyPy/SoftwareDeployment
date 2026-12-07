@@ -38,8 +38,14 @@ public sealed class OptionalPackageDto
     public string? Description { get; set; }
     public string Version { get; set; } = string.Empty;
 
-    /// <summary>App icon (PNG/ICO) as base64, so the agent can show a tile. Null = none.</summary>
-    public string? IconBase64 { get; set; }
+    /// <summary>
+    /// Opaque icon version token; null = no icon. Changes whenever the icon is
+    /// replaced on the server. The agent fetches the icon bytes on demand via
+    /// <see cref="SoftwareDeployment.Shared.ApiRoutes.PackageIcon"/> and only when
+    /// this token differs from the one it already cached — so the icon never
+    /// travels inside the (frequent) poll response.
+    /// </summary>
+    public string? IconVersion { get; set; }
 
     /// <summary>Icon file extension incl. dot (e.g. ".png"), to name the local cache file.</summary>
     public string? IconExtension { get; set; }

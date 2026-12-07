@@ -110,6 +110,20 @@ public sealed class DeploymentApiClient : IDisposable
         await src.CopyToAsync(dst, ct);
     }
 
+    /// <summary>Downloads an optional package's app icon (on demand, not in the poll).</summary>
+    public async Task DownloadPackageIconAsync(int packageId, string destPath, CancellationToken ct = default)
+    {
+        string url = ApiRoutes.PackageIcon(packageId);
+        using HttpResponseMessage resp = await _http.GetAsync(
+            url, HttpCompletionOption.ResponseHeadersRead, ct);
+        resp.EnsureSuccessStatusCode();
+
+        await using Stream src = await resp.Content.ReadAsStreamAsync(ct);
+        await using var dst = new FileStream(
+            destPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true);
+        await src.CopyToAsync(dst, ct);
+    }
+
     public async Task DownloadAgentUpdateAsync(string destPath, CancellationToken ct = default)
     {
         using HttpResponseMessage resp = await _http.GetAsync(

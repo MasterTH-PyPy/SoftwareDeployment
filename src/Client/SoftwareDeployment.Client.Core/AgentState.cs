@@ -27,6 +27,10 @@ public sealed class AgentOptionalPackage
 
     /// <summary>Local path to the cached icon file the GUI shows, or null.</summary>
     public string? IconPath { get; set; }
+
+    /// <summary>Version token of the cached icon, so the service refetches the icon
+    /// only when the server reports a different one (never on every poll).</summary>
+    public string? IconVersion { get; set; }
 }
 
 public sealed class AgentPackageState
