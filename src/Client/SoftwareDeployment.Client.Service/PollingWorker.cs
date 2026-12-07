@@ -160,16 +160,47 @@ public sealed class PollingWorker : BackgroundService
         catch (SemaphoreFullException) { /* already signalled */ }
     }
 
-    /// <summary>Writes an optional package's icon to the local icon cache; returns its path.</summary>
-    private static string? CacheOptionalIcon(OptionalPackageDto o)
+    /// <summary>
+    /// Ensures the optional package's icon is in the local cache and returns its path.
+    /// The icon is downloaded (once) only when it is missing or its version token
+    /// changed since last time — never on every poll. <paramref name="cached"/> maps
+    /// package id -> (version, path) from the previous poll state.
+    /// </summary>
+    private static async Task<string?> EnsureOptionalIconAsync(
+        DeploymentApiClient api,
+        OptionalPackageDto o,
+        IReadOnlyDictionary<int, (string? Version, string? Path)> cached,
+        CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(o.IconBase64)) return null;
+        if (string.IsNullOrEmpty(o.IconVersion)) return null;
+
+        // Reuse the already-cached file when the version token is unchanged.
+        if (cached.TryGetValue(o.PackageId, out var prev)
+            && string.Equals(prev.Version, o.IconVersion, StringComparison.Ordinal)
+            && !string.IsNullOrEmpty(prev.Path) && File.Exists(prev.Path))
+        {
+            return prev.Path;
+        }
+
         try
         {
-            string ext = string.IsNullOrEmpty(o.IconExtension) ? ".png" : o.IconExtension;
+            string ext = string.IsNullOrEmpty(o.IconExtension) ? ".png" : o.IconExtension!;
             if (!ext.StartsWith('.')) ext = "." + ext;
-            string path = Path.Combine(AgentPaths.IconsDir, $"{o.PackageId}{ext}");
-            File.WriteAllBytes(path, Convert.FromBase64String(o.IconBase64));
+
+            // Version-stamped file name so a replaced icon lands in a new file (the GUI
+            // rebuilds its tiles when the path changes) and never serves a stale image.
+            string safeVer = new string(o.IconVersion!.Where(char.IsLetterOrDigit).ToArray());
+            if (safeVer.Length == 0) safeVer = "v";
+            string path = Path.Combine(AgentPaths.IconsDir, $"{o.PackageId}_{safeVer}{ext}");
+
+            if (!File.Exists(path))
+            {
+                await api.DownloadPackageIconAsync(o.PackageId, path, ct);
+                // Drop any older cached icons for this package to avoid pile-up.
+                foreach (string stale in Directory.EnumerateFiles(AgentPaths.IconsDir, $"{o.PackageId}_*"))
+                    if (!string.Equals(stale, path, StringComparison.OrdinalIgnoreCase))
+                        try { File.Delete(stale); } catch { /* best effort */ }
+            }
             return path;
         }
         catch
@@ -245,17 +276,25 @@ public sealed class PollingWorker : BackgroundService
         state.LastError = null;
 
         // Catalog of optional packages for the GUI (self-service tab); cache icons
-        // locally so the user-context GUI can show them without server access.
-        state.OptionalPackages = resp.OptionalPackages
-            .Select(o => new AgentOptionalPackage
+        // locally so the user-context GUI can show them without server access. Icons
+        // are fetched on demand — only when missing or changed — not inside the poll.
+        var cachedIcons = state.OptionalPackages
+            .GroupBy(p => p.PackageId)
+            .ToDictionary(g => g.Key, g => (g.First().IconVersion, g.First().IconPath));
+        var optional = new List<AgentOptionalPackage>(resp.OptionalPackages.Count);
+        foreach (OptionalPackageDto o in resp.OptionalPackages)
+        {
+            optional.Add(new AgentOptionalPackage
             {
                 PackageId = o.PackageId,
                 Name = o.Name,
                 Description = o.Description,
                 Version = o.Version,
-                IconPath = CacheOptionalIcon(o),
-            })
-            .ToList();
+                IconVersion = o.IconVersion,
+                IconPath = await EnsureOptionalIconAsync(api, o, cachedIcons, ct),
+            });
+        }
+        state.OptionalPackages = optional;
 
         if (resp.Status != ClientApprovalStatus.Approved)
         {

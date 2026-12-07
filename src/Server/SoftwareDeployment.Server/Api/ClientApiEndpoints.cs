@@ -22,6 +22,7 @@ public static class ClientApiEndpoints
         group.MapPost("/clients/report", ReportAsync);
         group.MapGet("/packages/{packageId:int}/versions/{version}/payload", DownloadAsync);
         group.MapGet("/steps/{stepId:int}/payload", DownloadStepAsync);
+        group.MapGet("/packages/{packageId:int}/icon", DownloadIconAsync);
         group.MapGet("/agent/update", AgentUpdateAsync);
 
         // Debug-Lauf (see docs/architecture.md): bypasses IsEnabled/assignment/
@@ -471,6 +472,46 @@ public static class ClientApiEndpoints
 
         return Results.File(stream, "application/octet-stream", fileName, enableRangeProcessing: true);
     }
+
+    /// <summary>
+    /// Serves an optional package's app icon on demand. Only optional (self-service)
+    /// packages are offered to every client, so no per-client assignment check is
+    /// needed; non-optional package icons are never exposed here.
+    /// </summary>
+    private static async Task<IResult> DownloadIconAsync(
+        int packageId,
+        HttpContext http,
+        DeploymentDbContext db,
+        PackageStorage storage,
+        CancellationToken ct)
+    {
+        (ClientEntity? client, IResult? failure) = await AuthenticateAsync(http, db, ct);
+        if (failure is not null) return failure;
+
+        if (client!.Status != ClientApprovalStatus.Approved)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        PackageEntity? pkg = await db.Packages.FirstOrDefaultAsync(
+            p => p.Id == packageId && p.IsOptional && p.IsEnabled
+                 && p.ApprovalStatus == PackageApprovalStatus.Approved, ct);
+
+        if (pkg is null || string.IsNullOrEmpty(pkg.IconStoredName) || !storage.Exists(pkg.IconStoredName))
+            return Results.NotFound();
+
+        string ext = Path.GetExtension(pkg.IconFileName ?? pkg.IconStoredName);
+        Stream stream = storage.OpenRead(pkg.IconStoredName);
+        return Results.File(stream, IconContentType(ext), enableRangeProcessing: false);
+    }
+
+    private static string IconContentType(string? ext) => ext?.ToLowerInvariant() switch
+    {
+        ".png" => "image/png",
+        ".ico" => "image/x-icon",
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".gif" => "image/gif",
+        ".bmp" => "image/bmp",
+        _ => "application/octet-stream",
+    };
 
     // ---- Debug-Lauf (see docs/architecture.md) ----------------------------
 
