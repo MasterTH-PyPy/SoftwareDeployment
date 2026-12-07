@@ -99,6 +99,25 @@ public sealed class PackageStorage
         => new FileStream(GetPath(storedName), FileMode.Open, FileAccess.Read, FileShare.Read,
                           bufferSize: 1 << 20, useAsync: true);
 
+    /// <summary>
+    /// Reads one entry out of a stored ZIP into memory (seekable), or null if the
+    /// archive/entry is missing or larger than <paramref name="maxBytes"/>.
+    /// </summary>
+    public byte[]? ReadArchiveEntry(string storedName, string entryName, long maxBytes = 200L * 1024 * 1024)
+    {
+        try
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(GetPath(storedName));
+            System.IO.Compression.ZipArchiveEntry? entry = zip.GetEntry(entryName);
+            if (entry is null || entry.Length > maxBytes) return null;
+            using Stream es = entry.Open();
+            using var ms = new MemoryStream(entry.Length > 0 ? (int)entry.Length : 0);
+            es.CopyTo(ms);
+            return ms.ToArray();
+        }
+        catch { return null; }
+    }
+
     public void Delete(string storedName) => TryDelete(GetPath(storedName));
 
     /// <summary>Reads a stored file back as UTF-8 text (for re-opening an inline

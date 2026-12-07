@@ -280,9 +280,18 @@ public partial class MainForm : Form
         {
             if (!string.IsNullOrEmpty(o.IconPath) && File.Exists(o.IconPath))
             {
-                // Copy into a bitmap so the icon file is not left locked.
-                using var tmp = Image.FromFile(o.IconPath);
-                pic.Image = new Bitmap(tmp);
+                // Copy into a bitmap so the icon file is not left locked. For .ico pick
+                // the ~64px frame so the tile stays crisp instead of a tiny 16/32px one.
+                if (o.IconPath.EndsWith(".ico", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var ico = new Icon(o.IconPath, new Size(64, 64));
+                    pic.Image = ico.ToBitmap();
+                }
+                else
+                {
+                    using var tmp = Image.FromFile(o.IconPath);
+                    pic.Image = new Bitmap(tmp);
+                }
             }
         }
         catch { /* ignore an unreadable icon */ }

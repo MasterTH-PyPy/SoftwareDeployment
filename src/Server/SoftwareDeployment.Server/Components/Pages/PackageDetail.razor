@@ -84,6 +84,27 @@ else
                         </div>
                     }
                     <InputFile OnChange="UploadIcon" accept=".png,.ico,.jpg,.jpeg" />
+                    @if (_iconExeCandidates.Count > 0)
+                    {
+                        <div style="margin-top:.5rem;">
+                            <label style="font-size:.85rem;">… oder Symbol aus dem Installer übernehmen</label>
+                            <div style="display:flex; gap:.4rem; align-items:center; flex-wrap:wrap;">
+                                <select @bind="_iconExeIndex" class="form-select form-select-sm" style="max-width:22rem;">
+                                    @for (int i = 0; i < _iconExeCandidates.Count; i++)
+                                    {
+                                        <option value="@i">@_iconExeCandidates[i].Label</option>
+                                    }
+                                </select>
+                                <button class="btn btn-sm" disabled="@_iconBusy" @onclick="ExtractIconFromInstaller">
+                                    Symbol übernehmen
+                                </button>
+                            </div>
+                            <span class="muted" style="font-size:.75rem;">
+                                Zieht das Programm-Icon direkt aus der gewählten .exe. Trägt der Installer nur ein
+                                generisches Symbol, bitte manuell hochladen.
+                            </span>
+                        </div>
+                    }
                     @if (_iconError is not null)
                     {
                         <div class="alert alert-warning" style="margin-top:.3rem;">@_iconError</div>
@@ -1099,6 +1120,8 @@ else
             .OrderByDescending(v => v.CreatedAtUtc)
             .ToListAsync();
 
+        BuildIconExeCandidates();
+
         _windowStart = RolloutRules.TryParseTime(_package.WindowStart, out var ws) ? ws : null;
         _windowEnd = RolloutRules.TryParseTime(_package.WindowEnd, out var we) ? we : null;
         _windowDays = RolloutRules.ParseIds(_package.WindowDays).Where(d => d is >= 1 and <= 7).ToHashSet();
@@ -1144,6 +1167,12 @@ else
     }
 
     private string? _iconError;
+    private bool _iconBusy;
+
+    // .exe candidates (current/newest version payload + its archive entries) the icon
+    // can be auto-extracted from.
+    private List<(string Label, string StoredName, string? Entry, string ExeName)> _iconExeCandidates = new();
+    private int _iconExeIndex;
 
     private async Task ToggleOptional(ChangeEventArgs e)
     {
@@ -1152,6 +1181,86 @@ else
         await using var db = await DbFactory.CreateDbContextAsync();
         var p = await db.Packages.FindAsync(Id);
         if (p is not null) { p.IsOptional = optional; await db.SaveChangesAsync(); }
+        await LoadAsync();
+    }
+
+    /// <summary>Collects the .exe files the icon can be pulled from: the current (or
+    /// newest) version's payload, directly or — for an archive payload — its .exe entries.</summary>
+    private void BuildIconExeCandidates()
+    {
+        _iconExeCandidates = new();
+        _iconExeIndex = 0;
+
+        PackageVersionEntity? ver = _versions.FirstOrDefault(v => v.IsCurrent) ?? _versions.FirstOrDefault();
+        if (ver is null || string.IsNullOrEmpty(ver.PayloadStoredName) || !Storage.Exists(ver.PayloadStoredName))
+            return;
+
+        if (ver.PayloadIsArchive)
+        {
+            foreach (string entry in Storage.ListArchiveEntries(ver.PayloadStoredName)
+                         .Where(e => e.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+            {
+                string exeName = Path.GetFileName(entry);
+                _iconExeCandidates.Add(($"{ver.Version}: {entry}", ver.PayloadStoredName, entry, exeName));
+            }
+        }
+        else if (ver.PayloadFileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            _iconExeCandidates.Add(($"{ver.Version}: {ver.PayloadFileName}",
+                                    ver.PayloadStoredName, null, ver.PayloadFileName));
+        }
+    }
+
+    private async Task ExtractIconFromInstaller()
+    {
+        if (!_canEdit || _iconExeIndex < 0 || _iconExeIndex >= _iconExeCandidates.Count) return;
+        _iconError = null;
+        _iconBusy = true;
+        try
+        {
+            var (_, storedName, entry, exeName) = _iconExeCandidates[_iconExeIndex];
+
+            byte[]? ico;
+            if (entry is null)
+            {
+                await using Stream s = Storage.OpenRead(storedName);
+                ico = ExeIconExtractor.ExtractIco(s);
+            }
+            else
+            {
+                byte[]? exeBytes = Storage.ReadArchiveEntry(storedName, entry);
+                if (exeBytes is null) { _iconError = "Datei im Archiv nicht lesbar."; return; }
+                using var ms = new MemoryStream(exeBytes, writable: false);
+                ico = ExeIconExtractor.ExtractIco(ms);
+            }
+
+            if (ico is null || ico.Length == 0)
+            {
+                _iconError = "In der gewählten .exe wurde kein Symbol gefunden. Bitte manuell hochladen.";
+                return;
+            }
+
+            StoredPayload stored;
+            using (var ms = new MemoryStream(ico, writable: false))
+                stored = await Storage.SaveAsync(ms);
+
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var p = await db.Packages.FindAsync(Id);
+            if (p is null) return;
+            if (!string.IsNullOrEmpty(p.IconStoredName)) Storage.Delete(p.IconStoredName);
+            p.IconStoredName = stored.StoredName;
+            string baseName = Path.GetFileNameWithoutExtension(exeName);
+            p.IconFileName = (string.IsNullOrWhiteSpace(baseName) ? "app" : baseName) + ".ico";
+            await db.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            _iconError = "Extraktion fehlgeschlagen: " + ex.Message;
+        }
+        finally
+        {
+            _iconBusy = false;
+        }
         await LoadAsync();
     }
 
