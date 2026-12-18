@@ -67,6 +67,14 @@ public sealed class PollResponse
 
     /// <summary>Agent self-update offered by the server, or null if none/disabled.</summary>
     public AgentUpdateDto? AgentUpdate { get; set; }
+
+    /// <summary>
+    /// An admin asked to remove the agent from this PC (undeployment). The agent
+    /// first confirms via <see cref="SoftwareDeployment.Shared.ApiRoutes.AgentRemoving"/>
+    /// and only uninstalls itself when the server accepts that confirmation.
+    /// Tasks and AgentUpdate are empty while this is set.
+    /// </summary>
+    public bool RemoveAgent { get; set; }
 }
 
 /// <summary>A newer agent build the client can update itself to.</summary>

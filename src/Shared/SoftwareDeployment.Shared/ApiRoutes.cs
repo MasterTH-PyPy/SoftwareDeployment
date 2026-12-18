@@ -38,6 +38,10 @@ public static class ApiRoutes
     /// <summary>GET — download the current agent self-update payload (a .zip of the agent files).</summary>
     public const string AgentUpdate = ApiBase + "/agent/update";
 
+    /// <summary>POST — the agent confirms it is about to uninstall itself (undeployment).
+    /// Accepted only if an admin actually requested the removal for this client.</summary>
+    public const string AgentRemoving = ApiBase + "/agent/removing";
+
     // ---- Debug-Lauf (see docs/architecture.md) ----
 
     /// <summary>GET — every package and its versions, for the agent GUI's debug-run picker.</summary>

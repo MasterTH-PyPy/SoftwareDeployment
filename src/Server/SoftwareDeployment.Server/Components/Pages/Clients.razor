@@ -3,6 +3,7 @@
 @inject IDbContextFactory<DeploymentDbContext> DbFactory
 @inject GroupService Groups
 @inject AuditService Audit
+@inject AgentPushService Push
 
 <h1>Clients</h1>
 
@@ -50,7 +51,14 @@
                 @foreach (var c in _all)
                 {
                     <tr>
-                        <td><a href="@($"/clients/{c.Id}")"><strong>@c.MachineName</strong></a><br /><span class="muted mono">@c.Domain</span></td>
+                        <td>
+                            <a href="@($"/clients/{c.Id}")"><strong>@c.MachineName</strong></a><br /><span class="muted mono">@c.Domain</span>
+                            @if (c.AgentRemovalRequestedAtUtc is not null)
+                            {
+                                <br /><span class="badge badge-running">Agent wird entfernt</span>
+                                <span class="muted"> @c.AgentRemovalStatus</span>
+                            }
+                        </td>
                         <td>@StatusBadge.Render(c.Status)</td>
                         <td>@(string.IsNullOrEmpty(c.LastKnownUser) ? "—" : c.LastKnownUser)</td>
                         <td class="mono">@LastSeen(c.LastSeenUtc)</td>
@@ -58,15 +66,38 @@
                         <td class="actions">
                             @if (_isSuper)
                             {
-                                @if (c.Status != ClientApprovalStatus.Approved)
+                                @if (_confirmRemoveId == c.Id)
                                 {
-                                    <button class="btn btn-success btn-sm" @onclick="() => SetStatus(c.Id, ClientApprovalStatus.Approved)">Freigeben</button>
+                                    <span class="muted">Agent auf @c.MachineName deinstallieren?</span>
+                                    <button class="btn btn-danger btn-sm" @onclick="() => RequestAgentRemoval(c.Id)">Ja, deinstallieren</button>
+                                    <button class="btn btn-sm" @onclick="() => _confirmRemoveId = null">Abbrechen</button>
+                                }
+                                else if (c.AgentRemovalRequestedAtUtc is not null)
+                                {
+                                    <button class="btn btn-sm" @onclick="() => RemoteRemoveNow(c.Id)"
+                                            title="Sofort per Push-Konto über ADMIN$ deinstallieren, statt auf den Agent zu warten">Fernentfernung jetzt</button>
+                                    @if (c.AgentRemovalAckAtUtc is null)
+                                    {
+                                        <button class="btn btn-sm" @onclick="() => CancelAgentRemoval(c.Id)">Zurückziehen</button>
+                                    }
+                                    <button class="btn btn-danger btn-sm" @onclick="() => Delete(c.Id)"
+                                            title="Nur den Eintrag löschen – ein noch installierter Agent bleibt auf dem PC">Eintrag löschen</button>
                                 }
                                 else
                                 {
-                                    <button class="btn btn-sm" @onclick="() => SetStatus(c.Id, ClientApprovalStatus.Rejected)">Sperren</button>
+                                    @if (c.Status != ClientApprovalStatus.Approved)
+                                    {
+                                        <button class="btn btn-success btn-sm" @onclick="() => SetStatus(c.Id, ClientApprovalStatus.Approved)">Freigeben</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm" @onclick="() => SetStatus(c.Id, ClientApprovalStatus.Rejected)">Sperren</button>
+                                    }
+                                    <button class="btn btn-danger btn-sm" @onclick="() => _confirmRemoveId = c.Id"
+                                            title="Agent vom PC deinstallieren und danach den Eintrag löschen">Agent deinstallieren</button>
+                                    <button class="btn btn-sm" @onclick="() => Delete(c.Id)"
+                                            title="Nur den Eintrag löschen – der Agent bleibt auf dem PC installiert">Eintrag löschen</button>
                                 }
-                                <button class="btn btn-danger btn-sm" @onclick="() => Delete(c.Id)">Entfernen</button>
                             }
                         </td>
                     </tr>
@@ -83,6 +114,8 @@
     private List<ClientEntity> _pending = new();
     private bool _isSuper;
     private int? _uid;
+    private string _actor = "admin";
+    private Guid? _confirmRemoveId;
 
     protected override async Task OnInitializedAsync()
     {
@@ -91,6 +124,7 @@
             var user = (await AuthState).User;
             _isSuper = user.IsSuperAdmin();
             _uid = user.UserId();
+            _actor = user.DisplayName();
         }
         await LoadAsync();
     }
@@ -131,13 +165,80 @@
     private async Task Delete(Guid id)
     {
         if (!_isSuper) return; // removing clients is super-admin only
+        string? machine;
+        await using (var db = await DbFactory.CreateDbContextAsync())
+        {
+            machine = await ClientRemoval.DeleteAsync(db, id);
+        }
+        if (machine is not null) await Audit.LogAsync("Client-Eintrag gelöscht", machine, null, _actor);
+        await LoadAsync();
+    }
+
+    // ---- agent undeployment ------------------------------------------------
+
+    /// <summary>The agent uninstalls itself on its next poll; if it doesn't answer,
+    /// the server falls back to a remote uninstall (AgentRemovalMonitor).</summary>
+    private async Task RequestAgentRemoval(Guid id)
+    {
+        _confirmRemoveId = null;
+        if (!_isSuper) return;
         string machine = "";
         await using (var db = await DbFactory.CreateDbContextAsync())
         {
             var c = await db.Clients.FindAsync(id);
-            if (c is not null) { machine = c.MachineName; db.Clients.Remove(c); await db.SaveChangesAsync(); }
+            if (c is null) return;
+            machine = c.MachineName;
+            c.AgentRemovalRequestedAtUtc = DateTime.UtcNow;
+            c.AgentRemovalAckAtUtc = null;
+            c.AgentRemovalRemoteAtUtc = null;
+            c.AgentRemovalStatus = "Angefordert – der Agent deinstalliert sich beim nächsten Abruf";
+            await db.SaveChangesAsync();
         }
-        await Audit.LogAsync("Client entfernt", machine);
+        await Audit.LogAsync("Agent-Deinstallation angefordert", machine, null, _actor);
+        await LoadAsync();
+    }
+
+    private async Task CancelAgentRemoval(Guid id)
+    {
+        if (!_isSuper) return;
+        string machine = "";
+        await using (var db = await DbFactory.CreateDbContextAsync())
+        {
+            var c = await db.Clients.FindAsync(id);
+            if (c is null || c.AgentRemovalAckAtUtc is not null) return; // already uninstalling
+            machine = c.MachineName;
+            c.AgentRemovalRequestedAtUtc = null;
+            c.AgentRemovalRemoteAtUtc = null;
+            c.AgentRemovalStatus = null;
+            await db.SaveChangesAsync();
+        }
+        await Audit.LogAsync("Agent-Deinstallation zurückgezogen", machine, null, _actor);
+        await LoadAsync();
+    }
+
+    private async Task RemoteRemoveNow(Guid id)
+    {
+        if (!_isSuper) return;
+        string machine;
+        await using (var db = await DbFactory.CreateDbContextAsync())
+        {
+            var c = await db.Clients.FindAsync(id);
+            if (c is null) return;
+            machine = c.MachineName;
+            if (!AgentPushService.IsValidHost(machine))
+            {
+                c.AgentRemovalStatus = "Fernentfernung nicht möglich: ungültiger Rechnername";
+                await db.SaveChangesAsync();
+                await LoadAsync();
+                return;
+            }
+            c.AgentRemovalRequestedAtUtc ??= DateTime.UtcNow;
+            c.AgentRemovalRemoteAtUtc = DateTime.UtcNow;
+            c.AgentRemovalStatus = "Fernentfernung gestartet (Fortschritt unter Agent-Verteilung)";
+            await db.SaveChangesAsync();
+        }
+        await Push.EnqueueAsync(AgentPushKind.Uninstall, machine, id, _actor);
+        await Audit.LogAsync("Fernentfernung des Agents gestartet", machine, null, _actor);
         await LoadAsync();
     }
 

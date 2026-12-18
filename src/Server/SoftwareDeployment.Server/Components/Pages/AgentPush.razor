@@ -1,0 +1,668 @@
+@page "/agent-push"
+@attribute [Authorize(Roles = "SuperAdmin")]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject SettingsService SettingsSvc
+@inject IDirectoryService Ad
+@inject PackageStorage Storage
+@inject UploadSessionStore Uploads
+@inject AgentPushService Push
+@inject AuditService Audit
+@inject IDbContextFactory<DeploymentDbContext> DbFactory
+
+<h1>Agent-Verteilung</h1>
+<p class="muted">
+    Den Agent vom Server aus auf Rechner bringen, die noch keinen haben – ohne Anfassen vor Ort.
+    Der Server kopiert das Agent-Setup über die Admin-Freigabe (ADMIN$) und startet es per
+    Remote-Dienst still. Statt des Installations-Keys bekommt jeder Rechner ein Einmal-Token
+    (an den Rechnernamen gebunden, 2 Stunden gültig, nach der Registrierung verbraucht) – der
+    eigentliche Key verlässt den Server dabei nie. Den Agent wieder entfernen:
+    unter <a href="/clients">Clients</a> → „Agent deinstallieren".
+</p>
+
+@if (!OperatingSystem.IsWindows())
+{
+    <div class="alert alert-warning">Die Agent-Verteilung funktioniert nur, wenn der Server auf Windows läuft.</div>
+}
+
+<div class="card">
+    <h2>Voraussetzungen</h2>
+    <table>
+        <tbody>
+            <tr>
+                <td>@Check(_hasUrl)</td>
+                <td>Öffentliche Server-URL</td>
+                <td class="mono">@(_hasUrl ? _publicUrl : "fehlt – unter Einstellungen → Client-Verbindung eintragen")</td>
+            </tr>
+            <tr>
+                <td>@Check(_hasAccount)</td>
+                <td>Push-Konto</td>
+                <td class="mono">@(_hasAccount ? _pushUser : "fehlt – siehe unten")</td>
+            </tr>
+            <tr>
+                <td>@Check(_hasSetup)</td>
+                <td>Agent-Setup</td>
+                <td class="mono">@(_hasSetup ? _setupFileName : "fehlt – siehe unten")</td>
+            </tr>
+        </tbody>
+    </table>
+    <p class="muted" style="margin-top:.75rem;">
+        Auf den Zielrechnern nötig (am einfachsten per GPO): das Push-Konto in der lokalen Gruppe
+        „Administratoren" sowie im Firewall-Domänenprofil die Regeln „Datei- und Druckerfreigabe (SMB eingehend)"
+        und „Remotedienstverwaltung (NP eingehend)". WinRM wird nicht benötigt.
+    </p>
+</div>
+
+<div class="card">
+    <h2>Push-Konto</h2>
+    <p class="muted">
+        Konto, mit dem der Server die Zielrechner erreicht. Empfohlen: ein eigenes Dienstkonto, das nur auf den
+        Clients lokaler Administrator ist (kein Domänen-Admin). Das Kennwort wird mit DPAPI verschlüsselt
+        gespeichert und nie wieder angezeigt.
+    </p>
+    <div class="field-row">
+        <div class="field">
+            <label>Benutzer</label>
+            <input type="text" @bind="_pushUser" placeholder="DOMÄNE\svc-agentpush" autocomplete="off" />
+        </div>
+        <div class="field">
+            <label>Kennwort</label>
+            <input type="password" @bind="_pushPassword" autocomplete="new-password"
+                   placeholder="@(_pushPasswordStored ? "gespeichert – leer lassen zum Beibehalten" : "")" />
+        </div>
+    </div>
+    @if (_accountMsg is not null)
+    {
+        <div class="alert @(_accountOk ? "alert-success" : "alert-danger")">@_accountMsg</div>
+    }
+    <div class="actions">
+        <button class="btn btn-primary" @onclick="SaveAccount">Speichern</button>
+        <button class="btn" @onclick="TestAccount" disabled="@(!_hasAccount)">Anmeldung prüfen</button>
+        @if (_hasAccount)
+        {
+            <button class="btn btn-danger" @onclick="RemoveAccount">Konto entfernen</button>
+        }
+    </div>
+</div>
+
+<div class="card">
+    <h2>Agent-Setup</h2>
+    <p class="muted">
+        Das Installationsprogramm <span class="mono">SoftwareDeployment-Agent-Setup-x.y.z.exe</span> (aus
+        <span class="mono">installers/build-client.ps1</span>). Neuere Agents kommen danach ohnehin per
+        Agent-Update; das Setup wird nur für die Erstinstallation gebraucht.
+    </p>
+    @if (_hasSetup)
+    {
+        <div class="field">
+            <label>Aktuell hinterlegt</label>
+            <div class="mono">
+                @_setupFileName — @FormatSize(_setupSize)
+                @if (_setupUploadedUtc is DateTime up)
+                {
+                    <span> — hochgeladen @Fmt.Local(up, "dd.MM.yy HH:mm")</span>
+                }
+            </div>
+        </div>
+    }
+    <div class="field">
+        <label>Neues Setup</label>
+        <ChunkedFileInput @ref="_setupInput" Accept=".exe" />
+    </div>
+    @if (_setupMsg is not null)
+    {
+        <div class="alert @(_setupOk ? "alert-success" : "alert-danger")">@_setupMsg</div>
+    }
+    <div class="actions">
+        <button class="btn btn-primary" disabled="@_setupBusy" @onclick="UploadSetup">
+            @(_setupBusy ? "Wird hochgeladen…" : "Hochladen")
+        </button>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Zielrechner</h2>
+
+    @if (Ad.IsAvailable)
+    {
+        <div class="field-row">
+            <div class="field">
+                <label>Computer aus dem AD (Namensfilter optional)</label>
+                <input type="text" @bind="_adFilter" placeholder="z. B. PC- oder leer für alle" />
+            </div>
+            <div class="field" style="align-self:flex-end;">
+                <button class="btn" disabled="@_adLoading" @onclick="LoadComputers">
+                    @(_adLoading ? "Lade…" : (_adLoaded ? "Neu laden" : "Aus AD laden"))
+                </button>
+            </div>
+        </div>
+
+        @if (_adLoaded)
+        {
+            var visible = VisibleComputers.ToList();
+            <div class="field-row">
+                <div class="field">
+                    <label>In der Liste suchen (Name, OU, Betriebssystem)</label>
+                    <input type="text" @bind="_tableFilter" @bind:event="oninput" placeholder="z. B. Rathaus oder Windows 11" />
+                </div>
+            </div>
+            <div class="field">
+                <div class="checkbox">
+                    <input type="checkbox" id="onlyWithout" @bind="_onlyWithoutAgent" />
+                    <label for="onlyWithout" style="margin:0;">nur Rechner ohne Agent</label>
+                </div>
+                <div class="checkbox">
+                    <input type="checkbox" id="hideDisabled" @bind="_hideDisabled" />
+                    <label for="hideDisabled" style="margin:0;">deaktivierte Computerkonten ausblenden</label>
+                </div>
+            </div>
+            <div class="actions" style="margin-bottom:.5rem;">
+                <button class="btn btn-sm" @onclick="() => SelectAll(visible)">Alle @visible.Count sichtbaren auswählen</button>
+                <button class="btn btn-sm" @onclick="ClearSelection" disabled="@(_selected.Count == 0)">Auswahl aufheben</button>
+                <span class="muted">@_selected.Count ausgewählt · @_computers.Count Computer im AD gefunden</span>
+            </div>
+
+            @if (visible.Count == 0)
+            {
+                <div class="table-empty">Keine passenden Computer.</div>
+            }
+            else
+            {
+                <table>
+                    <thead>
+                        <tr><th></th><th>Computer</th><th>OU</th><th>Betriebssystem</th><th>Letzte Anmeldung</th><th>Agent</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (DirectoryComputer c in visible.Take(MaxRows))
+                        {
+                            string name = c.Name;
+                            <tr>
+                                <td><input type="checkbox" checked="@_selected.Contains(name)"
+                                           @onchange="e => Toggle(name, e.Value is true)" /></td>
+                                <td>
+                                    <strong>@c.Name</strong>
+                                    @if (!c.Enabled) { <span class="badge badge-muted">deaktiviert</span> }
+                                    <br /><span class="muted mono">@c.DnsHostName</span>
+                                </td>
+                                <td class="muted">@c.Container</td>
+                                <td class="muted">@c.OperatingSystem</td>
+                                <td class="mono">@(c.LastLogonUtc is DateTime ll ? Fmt.Local(ll, "dd.MM.yy") : "—")</td>
+                                <td>
+                                    @if (_clientsByName.TryGetValue(c.Name, out ClientEntity? cl))
+                                    {
+                                        <span class="mono">@cl.AgentVersion</span>
+                                        <span class="muted"> · @LastSeen(cl.LastSeenUtc)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="muted">—</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (visible.Count > MaxRows)
+                {
+                    <p class="muted">… und @(visible.Count - MaxRows) weitere – bitte den Filter verfeinern.</p>
+                }
+            }
+        }
+    }
+    else
+    {
+        <div class="alert alert-info">Active Directory ist nicht verfügbar – Rechner bitte unten manuell eintragen.</div>
+    }
+
+    <div class="field" style="margin-top:1rem;">
+        <label>Weitere Rechner manuell (Name oder FQDN, je Zeile oder durch Komma/Leerzeichen getrennt)</label>
+        <textarea rows="3" @bind="_manualHosts" @bind:event="oninput" placeholder="PC-RATHAUS-012&#10;pc-bauhof-03.pfungstadt.de"></textarea>
+    </div>
+
+    @if (_pushMsg is not null)
+    {
+        <div class="alert @(_pushOk ? "alert-success" : "alert-danger")">@_pushMsg</div>
+    }
+    <div class="actions">
+        @{ int targetCount = SelectedTargets().Count; }
+        <button class="btn btn-primary" @onclick="StartPush"
+                disabled="@(_pushBusy || targetCount == 0 || !_hasUrl || !_hasAccount || !_hasSetup)">
+            Agent auf @targetCount Rechner verteilen
+        </button>
+        @if (!_hasUrl || !_hasAccount || !_hasSetup)
+        {
+            <span class="muted">Erst die Voraussetzungen oben erfüllen.</span>
+        }
+    </div>
+</div>
+
+<div class="card">
+    <h2>Aufträge</h2>
+    @if (_jobs.Count == 0)
+    {
+        <div class="table-empty">Noch keine Aufträge.</div>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr><th>Zeit</th><th>Aktion</th><th>Rechner</th><th>Status</th><th>Schritt / Ergebnis</th><th>Von</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (AgentPushJobEntity j in _jobs)
+                {
+                    AgentPushJobEntity job = j;
+                    <tr>
+                        <td class="mono">@Fmt.Local(j.CreatedUtc, "dd.MM. HH:mm")</td>
+                        <td>@(j.Kind == AgentPushKind.Install ? "Installation" : "Entfernung")</td>
+                        <td><strong>@j.TargetHost</strong></td>
+                        <td>@JobBadge(j.Status)</td>
+                        <td>
+                            @if (j.Status is AgentPushStatus.Queued or AgentPushStatus.Running)
+                            {
+                                <span class="muted">@j.Stage</span>
+                            }
+                            else
+                            {
+                                <span>@j.Message</span>
+                            }
+                            @if (Duration(j) is string d)
+                            {
+                                <span class="muted mono"> · @d</span>
+                            }
+                        </td>
+                        <td class="muted">@j.RequestedBy</td>
+                        <td class="actions">
+                            @if (!string.IsNullOrEmpty(j.Log))
+                            {
+                                <button class="btn btn-sm" @onclick="() => ToggleLog(job.Id)">
+                                    @(_logJobId == j.Id ? "Log ausblenden" : "Log")
+                                </button>
+                            }
+                            @if (j.Status == AgentPushStatus.Failed)
+                            {
+                                <button class="btn btn-sm" @onclick="() => Retry(job)">Erneut</button>
+                            }
+                        </td>
+                    </tr>
+                    @if (_logJobId == j.Id && !string.IsNullOrEmpty(j.Log))
+                    {
+                        <tr>
+                            <td colspan="7"><pre class="mono" style="white-space:pre-wrap; max-height:24rem; overflow:auto; margin:0;">@j.Log</pre></td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private const int MaxRows = 500;
+
+    private string _actor = "admin";
+
+    // prerequisites
+    private bool _hasUrl, _hasAccount, _hasSetup;
+    private string? _publicUrl;
+
+    // push account
+    private string _pushUser = "";
+    private string _pushPassword = "";
+    private bool _pushPasswordStored;
+    private string? _accountMsg;
+    private bool _accountOk;
+
+    // agent setup
+    private ChunkedFileInput? _setupInput;
+    private string? _setupFileName;
+    private long _setupSize;
+    private DateTime? _setupUploadedUtc;
+    private bool _setupBusy;
+    private string? _setupMsg;
+    private bool _setupOk;
+
+    // targets
+    private List<DirectoryComputer> _computers = new();
+    private bool _adLoaded, _adLoading;
+    private string _adFilter = "";
+    private string _tableFilter = "";
+    private bool _onlyWithoutAgent = true;
+    private bool _hideDisabled = true;
+    private readonly HashSet<string> _selected = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, ClientEntity> _clientsByName = new(StringComparer.OrdinalIgnoreCase);
+    private string _manualHosts = "";
+    private string? _pushMsg;
+    private bool _pushOk, _pushBusy;
+
+    // jobs
+    private List<AgentPushJobEntity> _jobs = new();
+    private int? _logJobId;
+    private System.Threading.Timer? _timer;
+    private int _refreshing;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is not null)
+            _actor = (await AuthState).User.DisplayName();
+
+        await LoadSettingsAsync();
+        await LoadClientsAsync();
+        await LoadJobsAsync();
+
+        // Live progress: refresh while jobs are queued or running.
+        _timer = new System.Threading.Timer(state => _ = RefreshAsync(), null,
+            TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+    }
+
+    public void Dispose() => _timer?.Dispose();
+
+    private async Task RefreshAsync()
+    {
+        if (!_jobs.Any(j => j.Status is AgentPushStatus.Queued or AgentPushStatus.Running)) return;
+        if (Interlocked.Exchange(ref _refreshing, 1) == 1) return;
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                await LoadJobsAsync();
+                await LoadClientsAsync(); // new PCs show up with their agent as they register
+                StateHasChanged();
+            });
+        }
+        catch
+        {
+            // circuit gone; the timer is disposed with the component
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _refreshing, 0);
+        }
+    }
+
+    private async Task LoadSettingsAsync()
+    {
+        SettingsEntity s = await SettingsSvc.GetAsync();
+        _publicUrl = s.PublicBaseUrl;
+        _hasUrl = !string.IsNullOrWhiteSpace(s.PublicBaseUrl);
+        _pushUser = s.PushUsername ?? "";
+        _pushPasswordStored = !string.IsNullOrEmpty(s.PushPasswordProtected);
+        _hasAccount = !string.IsNullOrEmpty(s.PushUsername) && _pushPasswordStored;
+        _setupFileName = s.AgentSetupFileName;
+        _setupSize = s.AgentSetupSize;
+        _setupUploadedUtc = s.AgentSetupUploadedUtc;
+        _hasSetup = !string.IsNullOrEmpty(s.AgentSetupStoredName) && Storage.Exists(s.AgentSetupStoredName);
+    }
+
+    private async Task LoadClientsAsync()
+    {
+        await using DeploymentDbContext db = await DbFactory.CreateDbContextAsync();
+        List<ClientEntity> clients = await db.Clients.AsNoTracking().ToListAsync();
+        _clientsByName = clients
+            .GroupBy(c => c.MachineName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.LastSeenUtc).First(),
+                          StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task LoadJobsAsync() => _jobs = await Push.RecentAsync(200);
+
+    // ---- push account ----------------------------------------------------
+
+    private async Task SaveAccount()
+    {
+        _accountMsg = null;
+        string user = _pushUser.Trim();
+        if (user.Length > 0 && !user.Contains('\\') && !user.Contains('@'))
+        {
+            _accountOk = false;
+            _accountMsg = "Bitte mit Domäne angeben: DOMÄNE\\konto oder konto@domäne.";
+            return;
+        }
+        if (user.Length > 0 && !_pushPasswordStored && string.IsNullOrEmpty(_pushPassword))
+        {
+            _accountOk = false;
+            _accountMsg = "Bitte das Kennwort eingeben.";
+            return;
+        }
+
+        await SettingsSvc.SavePushAccountAsync(user, _pushPassword);
+        _pushPassword = "";
+        await Audit.LogAsync(user.Length > 0 ? "Push-Konto gespeichert" : "Push-Konto entfernt",
+            user.Length > 0 ? user : null, null, _actor);
+        await LoadSettingsAsync();
+        _accountOk = true;
+        _accountMsg = user.Length > 0 ? "Push-Konto gespeichert (Kennwort verschlüsselt abgelegt)." : "Push-Konto entfernt.";
+    }
+
+    private async Task RemoveAccount()
+    {
+        _pushUser = "";
+        _pushPassword = "";
+        await SaveAccount();
+    }
+
+    private async Task TestAccount()
+    {
+        _accountMsg = null;
+        (string Username, string Password)? cred = await SettingsSvc.GetPushCredentialAsync();
+        if (cred is null)
+        {
+            _accountOk = false;
+            _accountMsg = "Erst Benutzer und Kennwort speichern.";
+            return;
+        }
+        if (!Ad.IsAvailable)
+        {
+            _accountOk = false;
+            _accountMsg = "Active Directory ist nicht verfügbar – die Prüfung ist nicht möglich.";
+            return;
+        }
+
+        (string user, string password) = cred.Value;
+        bool ok = await Task.Run(() => Ad.ValidateCredentials(user, password));
+        _accountOk = ok;
+        _accountMsg = ok
+            ? "Anmeldung am AD erfolgreich. Ob das Konto auf den Clients lokaler Administrator ist, zeigt der erste Push."
+            : "Anmeldung am AD fehlgeschlagen – Benutzername oder Kennwort prüfen.";
+    }
+
+    // ---- agent setup ---------------------------------------------------------
+
+    private async Task UploadSetup()
+    {
+        _setupMsg = null;
+        if (_setupInput is null || !_setupInput.HasFile)
+        {
+            _setupOk = false;
+            _setupMsg = "Bitte zuerst die Setup-Datei auswählen.";
+            return;
+        }
+
+        _setupBusy = true;
+        try
+        {
+            int uid = (await AuthState!).User.UserId()
+                      ?? throw new InvalidOperationException("Kein Benutzerkonto in der Sitzung.");
+            string uploadId = await _setupInput.UploadAsync();
+            (StoredPayload stored, string fileName) = await Uploads.CommitAsync(uploadId, uid);
+            await _setupInput.CompletedAsync();
+
+            if (!LooksLikeExe(Storage.GetPath(stored.StoredName)))
+            {
+                Storage.Delete(stored.StoredName);
+                _setupOk = false;
+                _setupMsg = "Die Datei ist kein Windows-Programm (.exe).";
+                return;
+            }
+
+            string? previous = await SettingsSvc.SaveAgentSetupAsync(stored.StoredName, fileName, stored.Sha256, stored.Size);
+            if (previous is not null) Storage.Delete(previous);
+            await Audit.LogAsync("Agent-Setup hochgeladen", fileName, null, _actor);
+            await LoadSettingsAsync();
+            _setupOk = true;
+            _setupMsg = "Agent-Setup gespeichert.";
+        }
+        catch (Exception ex)
+        {
+            _setupOk = false;
+            _setupMsg = "Fehler: " + ex.Message;
+        }
+        finally
+        {
+            _setupBusy = false;
+        }
+    }
+
+    private static bool LooksLikeExe(string path)
+    {
+        try
+        {
+            using FileStream fs = File.OpenRead(path);
+            return fs.ReadByte() == 'M' && fs.ReadByte() == 'Z';
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // ---- targets -------------------------------------------------------------
+
+    private async Task LoadComputers()
+    {
+        _adLoading = true;
+        _pushMsg = null;
+        try
+        {
+            string? filter = string.IsNullOrWhiteSpace(_adFilter) ? null : _adFilter;
+            _computers = (await Task.Run(() => Ad.ListComputers(filter))).ToList();
+            _adLoaded = true;
+            await LoadClientsAsync();
+        }
+        finally
+        {
+            _adLoading = false;
+        }
+    }
+
+    private IEnumerable<DirectoryComputer> VisibleComputers => _computers.Where(c =>
+        (!_onlyWithoutAgent || !_clientsByName.ContainsKey(c.Name))
+        && (!_hideDisabled || c.Enabled)
+        && (string.IsNullOrWhiteSpace(_tableFilter)
+            || c.Name.Contains(_tableFilter, StringComparison.OrdinalIgnoreCase)
+            || c.Container.Contains(_tableFilter, StringComparison.OrdinalIgnoreCase)
+            || (c.OperatingSystem ?? "").Contains(_tableFilter, StringComparison.OrdinalIgnoreCase)));
+
+    private void Toggle(string name, bool on)
+    {
+        if (on) _selected.Add(name); else _selected.Remove(name);
+    }
+
+    private void SelectAll(List<DirectoryComputer> visible)
+    {
+        foreach (DirectoryComputer c in visible) _selected.Add(c.Name);
+    }
+
+    private void ClearSelection() => _selected.Clear();
+
+    private List<string> ManualHosts() => _manualHosts
+        .Split(new[] { '\r', '\n', ',', ';', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .ToList();
+
+    /// <summary>Selected AD computers (by FQDN where known) plus manual entries,
+    /// de-duplicated by short name so a PC is never pushed twice.</summary>
+    private List<string> SelectedTargets()
+    {
+        var hosts = _computers.Where(c => _selected.Contains(c.Name)).Select(c => c.Host).ToList();
+        hosts.AddRange(ManualHosts());
+        return hosts
+            .GroupBy(AgentPushService.ShortName)
+            .Select(g => g.First())
+            .ToList();
+    }
+
+    private async Task StartPush()
+    {
+        _pushMsg = null;
+        List<string> targets = SelectedTargets();
+        List<string> invalid = targets.Where(h => !AgentPushService.IsValidHost(h)).ToList();
+        if (invalid.Count > 0)
+        {
+            _pushOk = false;
+            _pushMsg = "Ungültige Rechnernamen: " + string.Join(", ", invalid);
+            return;
+        }
+        if (targets.Count == 0) return;
+
+        _pushBusy = true;
+        try
+        {
+            foreach (string host in targets)
+                await Push.EnqueueAsync(AgentPushKind.Install, host, null, _actor);
+
+            await Audit.LogAsync("Agent-Verteilung gestartet", null,
+                $"{targets.Count} Rechner: {string.Join(", ", targets.Take(20))}{(targets.Count > 20 ? " …" : "")}",
+                _actor);
+            _selected.Clear();
+            _manualHosts = "";
+            _pushOk = true;
+            _pushMsg = $"{targets.Count} Auftrag/Aufträge angelegt – Fortschritt unten unter Aufträge.";
+            await LoadJobsAsync();
+        }
+        catch (Exception ex)
+        {
+            _pushOk = false;
+            _pushMsg = "Fehler: " + ex.Message;
+        }
+        finally
+        {
+            _pushBusy = false;
+        }
+    }
+
+    // ---- jobs ------------------------------------------------------------------
+
+    private void ToggleLog(int id) => _logJobId = _logJobId == id ? null : id;
+
+    private async Task Retry(AgentPushJobEntity job)
+    {
+        await Push.EnqueueAsync(job.Kind, job.TargetHost, job.ClientId, _actor);
+        await LoadJobsAsync();
+    }
+
+    private static string? Duration(AgentPushJobEntity j)
+    {
+        if (j.StartedUtc is not DateTime start) return null;
+        TimeSpan d = (j.FinishedUtc ?? DateTime.UtcNow) - start;
+        return d.TotalMinutes >= 1 ? $"{(int)d.TotalMinutes} min {d.Seconds} s" : $"{d.Seconds} s";
+    }
+
+    private static MarkupString JobBadge(AgentPushStatus status) => status switch
+    {
+        AgentPushStatus.Queued => new("<span class=\"badge badge-pending\">Wartet</span>"),
+        AgentPushStatus.Running => new("<span class=\"badge badge-running\">Läuft</span>"),
+        AgentPushStatus.Succeeded => new("<span class=\"badge badge-success\">Erfolg</span>"),
+        _ => new("<span class=\"badge badge-failed\">Fehler</span>"),
+    };
+
+    private static MarkupString Check(bool ok)
+        => ok ? new("<span class=\"badge badge-success\">✓</span>") : new("<span class=\"badge badge-failed\">✗</span>");
+
+    private static string LastSeen(DateTime tsUtc)
+    {
+        TimeSpan age = DateTime.UtcNow - tsUtc;
+        if (age < TimeSpan.FromMinutes(10)) return "gerade eben";
+        if (age < TimeSpan.FromHours(1)) return $"vor {(int)age.TotalMinutes} min";
+        if (age < TimeSpan.FromDays(1)) return $"vor {(int)age.TotalHours} h";
+        return Fmt.Local(tsUtc, "dd.MM.yy");
+    }
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        >= 1024 * 1024 => $"{bytes / 1024d / 1024d:0.0} MB",
+        >= 1024 => $"{bytes / 1024d:0} KB",
+        _ => $"{bytes} B",
+    };
+}

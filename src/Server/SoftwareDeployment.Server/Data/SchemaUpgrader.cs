@@ -69,6 +69,17 @@ public static class SchemaUpgrader
         ("PackageSteps", "PayloadSize", "INTEGER NOT NULL DEFAULT 0"),
         ("PackageSteps", "PayloadIsArchive", "INTEGER NOT NULL DEFAULT 0"),
         ("InstallLogs", "IsDebugRun", "INTEGER NOT NULL DEFAULT 0"),
+        ("Settings", "PushUsername", "TEXT"),
+        ("Settings", "PushPasswordProtected", "TEXT"),
+        ("Settings", "AgentSetupStoredName", "TEXT"),
+        ("Settings", "AgentSetupFileName", "TEXT"),
+        ("Settings", "AgentSetupSha256", "TEXT"),
+        ("Settings", "AgentSetupSize", "INTEGER NOT NULL DEFAULT 0"),
+        ("Settings", "AgentSetupUploadedUtc", "TEXT NULL"),
+        ("Clients", "AgentRemovalRequestedAtUtc", "TEXT NULL"),
+        ("Clients", "AgentRemovalAckAtUtc", "TEXT NULL"),
+        ("Clients", "AgentRemovalRemoteAtUtc", "TEXT NULL"),
+        ("Clients", "AgentRemovalStatus", "TEXT NULL"),
     };
 
     /// <summary>Tables introduced after the first release; created on existing DBs.
@@ -192,6 +203,28 @@ public static class SchemaUpgrader
             """
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_PackageSteps_PackageVersionId_StepOrder"
                 ON "PackageSteps" ("PackageVersionId", "StepOrder")
+            """),
+        ("AgentPushJobs",
+            """
+            CREATE TABLE IF NOT EXISTS "AgentPushJobs" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_AgentPushJobs" PRIMARY KEY AUTOINCREMENT,
+                "Kind" INTEGER NOT NULL,
+                "TargetHost" TEXT NOT NULL,
+                "ClientId" TEXT NULL,
+                "Status" INTEGER NOT NULL,
+                "Stage" TEXT NULL,
+                "Message" TEXT NULL,
+                "Log" TEXT NULL,
+                "ExitCode" INTEGER NULL,
+                "RequestedBy" TEXT NOT NULL,
+                "CreatedUtc" TEXT NOT NULL,
+                "StartedUtc" TEXT NULL,
+                "FinishedUtc" TEXT NULL
+            )
+            """),
+        ("AgentPushJobsCreatedIndex",
+            """
+            CREATE INDEX IF NOT EXISTS "IX_AgentPushJobs_CreatedUtc" ON "AgentPushJobs" ("CreatedUtc")
             """),
     };
 

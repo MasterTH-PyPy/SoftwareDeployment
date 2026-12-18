@@ -19,6 +19,7 @@ public sealed class DeploymentDbContext(DbContextOptions<DeploymentDbContext> op
     public DbSet<ClientSidEntity> ClientSids => Set<ClientSidEntity>();
     public DbSet<SettingsEntity> Settings => Set<SettingsEntity>();
     public DbSet<PackageStepEntity> PackageSteps => Set<PackageStepEntity>();
+    public DbSet<AgentPushJobEntity> AgentPushJobs => Set<AgentPushJobEntity>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -149,6 +150,14 @@ public sealed class DeploymentDbContext(DbContextOptions<DeploymentDbContext> op
             e.Property(x => x.PayloadFileName).HasMaxLength(256);
             e.Property(x => x.PayloadStoredName).HasMaxLength(64);
             e.Property(x => x.PayloadSha256).HasMaxLength(64);
+        });
+
+        b.Entity<AgentPushJobEntity>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.CreatedUtc);
+            e.Property(x => x.TargetHost).HasMaxLength(256).IsRequired();
+            e.Property(x => x.RequestedBy).HasMaxLength(128);
         });
     }
 }

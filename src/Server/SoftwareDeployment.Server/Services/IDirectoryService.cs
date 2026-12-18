@@ -19,6 +19,12 @@ public interface IDirectoryService
     IReadOnlyList<DirectoryPrincipal> Search(AssignmentTargetType kind, string? filter, int max = 100);
 
     /// <summary>
+    /// Computer accounts with host name, OS, container and last logon — used to pick
+    /// targets for the agent push. Optional name fragment filter. Never throws.
+    /// </summary>
+    IReadOnlyList<DirectoryComputer> ListComputers(string? filter, int max = 5000);
+
+    /// <summary>
     /// Validates a domain user's credentials by attempting an authenticated LDAP bind
     /// against the joined domain. Returns false when AD is unavailable or the
     /// credentials are wrong. Never throws.

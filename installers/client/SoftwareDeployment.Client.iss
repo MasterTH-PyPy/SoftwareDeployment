@@ -72,11 +72,16 @@ Filename: "{sys}\sc.exe"; Parameters: "start {#ServiceName}"; Flags: runhidden; 
 Filename: "{app}\{#GuiExe}"; Description: "Agent-GUI jetzt oeffnen"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
+; Close an open GUI first: it runs from its shadow copy under ProgramData\...\AgentGui,
+; which is removed below and would otherwise stay locked.
+Filename: "{sys}\taskkill.exe"; Parameters: "/im {#GuiExe} /f /t"; Flags: runhidden; RunOnceId: "KillGui"
 Filename: "{sys}\sc.exe"; Parameters: "stop {#ServiceName}"; Flags: runhidden; RunOnceId: "StopSvc"
 Filename: "{sys}\sc.exe"; Parameters: "delete {#ServiceName}"; Flags: runhidden; RunOnceId: "DelSvc"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{commonappdata}\SoftwareDeployment\Agent"
+Type: filesandordirs; Name: "{commonappdata}\SoftwareDeployment\AgentGui"
+Type: dirifempty; Name: "{commonappdata}\SoftwareDeployment"
 
 [Code]
 var

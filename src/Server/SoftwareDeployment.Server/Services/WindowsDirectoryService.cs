@@ -145,6 +145,56 @@ public sealed class WindowsDirectoryService(ILogger<WindowsDirectoryService> log
             .ToList();
     }
 
+    public IReadOnlyList<DirectoryComputer> ListComputers(string? filter, int max = 5000)
+    {
+        var results = new List<DirectoryComputer>();
+        try
+        {
+            string f = string.IsNullOrWhiteSpace(filter) ? "*" : $"*{EscapeFilter(filter.Trim())}*";
+            using var root = new DirectoryEntry("LDAP://" + DefaultNamingContext());
+            using var searcher = new DirectorySearcher(root)
+            {
+                PageSize = 1000,
+                SizeLimit = max,
+                Filter = $"(&(objectCategory=computer)(|(cn={f})(dNSHostName={f})))",
+            };
+            searcher.PropertiesToLoad.AddRange(
+                ["cn", "dNSHostName", "operatingSystem", "distinguishedName", "lastLogonTimestamp", "userAccountControl"]);
+
+            using SearchResultCollection found = searcher.FindAll();
+            foreach (SearchResult r in found)
+            {
+                string name = ReadString(r, "cn") ?? string.Empty;
+                if (name.Length == 0) continue;
+
+                // lastLogonTimestamp: FILETIME, replicated (accurate to ~14 days) — enough to spot stale accounts.
+                DateTime? lastLogon = null;
+                if (r.Properties["lastLogonTimestamp"].Count > 0 && r.Properties["lastLogonTimestamp"][0] is long ft && ft > 0)
+                    lastLogon = DateTime.FromFileTimeUtc(ft);
+
+                bool enabled = true; // ADS_UF_ACCOUNTDISABLE = 0x2
+                if (r.Properties["userAccountControl"].Count > 0 && r.Properties["userAccountControl"][0] is int uac)
+                    enabled = (uac & 0x2) == 0;
+
+                results.Add(new DirectoryComputer(
+                    name,
+                    ReadString(r, "dNSHostName"),
+                    ReadString(r, "operatingSystem"),
+                    ReadString(r, "distinguishedName") ?? string.Empty,
+                    lastLogon,
+                    enabled));
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "AD computer listing failed (filter={Filter})", filter);
+        }
+
+        return results
+            .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
     public IReadOnlyCollection<string> GetEffectiveSids(string machineName, string? userName)
     {
         var sids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

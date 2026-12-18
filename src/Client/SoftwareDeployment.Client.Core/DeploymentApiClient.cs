@@ -83,6 +83,17 @@ public sealed class DeploymentApiClient : IDisposable
         resp.EnsureSuccessStatusCode();
     }
 
+    /// <summary>
+    /// Confirms to the server that the agent is about to uninstall itself. Throws unless
+    /// the server accepts it, i.e. an admin really requested the removal — the agent
+    /// must never uninstall on the poll flag alone.
+    /// </summary>
+    public async Task AcknowledgeRemovalAsync(CancellationToken ct = default)
+    {
+        using HttpResponseMessage resp = await _http.PostAsync(ApiRoutes.AgentRemoving, content: null, ct);
+        resp.EnsureSuccessStatusCode();
+    }
+
     public async Task DownloadAsync(int packageId, string version, string destPath, CancellationToken ct = default)
     {
         string url = ApiRoutes.Download(packageId, version);

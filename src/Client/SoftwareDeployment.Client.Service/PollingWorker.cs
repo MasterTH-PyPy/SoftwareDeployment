@@ -275,6 +275,28 @@ public sealed class PollingWorker : BackgroundService
         state.LastPollUtc = DateTime.UtcNow;
         state.LastError = null;
 
+        // Undeployment: an admin asked to remove this agent. Uninstall only after the
+        // server has accepted our confirmation (never on the poll flag alone).
+        if (resp.RemoveAgent)
+        {
+            AgentLog.Warn("Server fordert die Entfernung des Agents an.");
+            if (AgentUninstaller.ShouldAttempt())
+            {
+                try
+                {
+                    await api.AcknowledgeRemovalAsync(ct);
+                    if (AgentUninstaller.TryLaunch())
+                        state.LastError = "Agent wird deinstalliert (vom Server angefordert).";
+                }
+                catch (Exception ex)
+                {
+                    AgentLog.Warn("Entfernung vom Server nicht bestätigt: " + ex.Message);
+                }
+            }
+            AgentStateStore.Save(state);
+            return resp.PollIntervalSeconds;
+        }
+
         // Catalog of optional packages for the GUI (self-service tab); cache icons
         // locally so the user-context GUI can show them without server access. Icons
         // are fetched on demand — only when missing or changed — not inside the poll.

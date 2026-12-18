@@ -116,6 +116,53 @@ public sealed class SettingsService(
         await db.SaveChangesAsync(ct);
     }
 
+    // ---- agent push ------------------------------------------------------
+
+    /// <summary>
+    /// Stores the push account. The password is DPAPI-protected at rest and never
+    /// shown again; an empty <paramref name="newPassword"/> keeps the stored one.
+    /// An empty username removes the account altogether.
+    /// </summary>
+    public async Task SavePushAccountAsync(string? username, string? newPassword, CancellationToken ct = default)
+    {
+        await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
+        SettingsEntity s = await EnsureAsync(db, ct);
+        s.PushUsername = string.IsNullOrWhiteSpace(username) ? null : username.Trim();
+        if (s.PushUsername is null)
+            s.PushPasswordProtected = null;
+        else if (!string.IsNullOrEmpty(newPassword))
+            s.PushPasswordProtected = protector.Protect(newPassword);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>The push account with its decrypted password, or null if not (fully) configured.</summary>
+    public async Task<(string Username, string Password)?> GetPushCredentialAsync(CancellationToken ct = default)
+    {
+        await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
+        SettingsEntity s = await EnsureAsync(db, ct);
+        if (string.IsNullOrEmpty(s.PushUsername) || string.IsNullOrEmpty(s.PushPasswordProtected))
+            return null;
+        return (s.PushUsername, protector.Unprotect(s.PushPasswordProtected));
+    }
+
+    /// <summary>Stores a newly uploaded agent setup; returns the previous stored name for cleanup.</summary>
+    public async Task<string?> SaveAgentSetupAsync(
+        string storedName, string fileName, string sha256, long size, CancellationToken ct = default)
+    {
+        await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
+        SettingsEntity s = await EnsureAsync(db, ct);
+        string? previous = s.AgentSetupStoredName;
+
+        s.AgentSetupStoredName = storedName;
+        s.AgentSetupFileName = fileName;
+        s.AgentSetupSha256 = sha256;
+        s.AgentSetupSize = size;
+        s.AgentSetupUploadedUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        return previous == storedName ? null : previous;
+    }
+
     // ---- admin password --------------------------------------------------
 
     public async Task<bool> HasAdminPasswordAsync(CancellationToken ct = default)

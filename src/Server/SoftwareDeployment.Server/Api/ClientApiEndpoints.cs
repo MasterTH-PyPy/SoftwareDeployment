@@ -24,6 +24,7 @@ public static class ClientApiEndpoints
         group.MapGet("/steps/{stepId:int}/payload", DownloadStepAsync);
         group.MapGet("/packages/{packageId:int}/icon", DownloadIconAsync);
         group.MapGet("/agent/update", AgentUpdateAsync);
+        group.MapPost("/agent/removing", AgentRemovingAsync);
 
         // Debug-Lauf (see docs/architecture.md): bypasses IsEnabled/assignment/
         // window/rollout entirely, for an admin testing directly on a client.
@@ -59,14 +60,18 @@ public static class ClientApiEndpoints
         SettingsService settings,
         AuditService audit,
         ClientCertificateValidator certs,
+        PushEnrollmentTokens pushTokens,
         ILoggerFactory loggerFactory,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.MachineName))
             return Results.BadRequest("MachineName is required.");
 
-        // Gate 1: a valid enrollment key must be supplied at install time.
-        if (!await settings.VerifyEnrollmentKeyAsync(req.EnrollmentKey, ct))
+        // Gate 1: a valid enrollment key must be supplied at install time — either the
+        // real key, or a one-time token the server issued for this PC during an agent
+        // push (the real key never leaves the server in that case).
+        bool viaPushToken = pushTokens.IsValid(req.EnrollmentKey, req.MachineName);
+        if (!viaPushToken && !await settings.VerifyEnrollmentKeyAsync(req.EnrollmentKey, ct))
         {
             loggerFactory.CreateLogger("Enrollment").LogWarning(
                 "Rejected registration from {Machine}: invalid enrollment key.", req.MachineName);
@@ -147,6 +152,10 @@ public static class ClientApiEndpoints
 
         await db.SaveChangesAsync(ct);
 
+        // Single use: only consumed once the registration has actually succeeded, so an
+        // agent whose first attempt was refused (e.g. no machine certificate yet) can retry.
+        if (viaPushToken) pushTokens.Consume(req.EnrollmentKey);
+
         return Results.Ok(new ClientRegistrationResponse
         {
             ClientId = client.Id,
@@ -168,7 +177,41 @@ public static class ClientApiEndpoints
         if (failure is not null) return failure;
 
         PollResponse response = await deployment.BuildPollResponseAsync(client!, req, ct);
+
+        // Undeployment requested: the agent removes itself (after confirming via
+        // AgentRemoving); hand out nothing else in the meantime.
+        if (client!.AgentRemovalRequestedAtUtc is not null)
+        {
+            response.RemoveAgent = true;
+            response.Tasks.Clear();
+            response.AgentUpdate = null;
+        }
+
         return Results.Ok(response);
+    }
+
+    // ---- agent undeployment ------------------------------------------------
+
+    /// <summary>
+    /// The agent confirms it is about to uninstall itself. Accepted only when an admin
+    /// actually requested the removal; the agent uninstalls only after a 200 here.
+    /// Also open to Pending/Rejected clients, so those can be removed as well.
+    /// </summary>
+    private static async Task<IResult> AgentRemovingAsync(
+        HttpContext http,
+        DeploymentDbContext db,
+        CancellationToken ct)
+    {
+        (ClientEntity? client, IResult? failure) = await AuthenticateAsync(http, db, ct);
+        if (failure is not null) return failure;
+
+        if (client!.AgentRemovalRequestedAtUtc is null)
+            return Results.Conflict();
+
+        client.AgentRemovalAckAtUtc = DateTime.UtcNow;
+        client.AgentRemovalStatus = "Agent deinstalliert sich selbst …";
+        await db.SaveChangesAsync(ct);
+        return Results.Ok();
     }
 
     // ---- report ----------------------------------------------------------

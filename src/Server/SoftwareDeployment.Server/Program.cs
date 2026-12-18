@@ -61,6 +61,13 @@ builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<AdLoginService>();
 builder.Services.AddScoped<GroupService>();
 
+// Agent push / undeployment (remote install and removal of the agent itself).
+builder.Services.AddSingleton<AgentPushQueue>();
+builder.Services.AddSingleton<AgentPushService>();
+builder.Services.AddSingleton<PushEnrollmentTokens>();
+builder.Services.AddHostedService<AgentPushWorker>();
+builder.Services.AddHostedService<AgentRemovalMonitor>();
+
 // ---- authentication (admin web interface) ----------------------------------
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(o =>

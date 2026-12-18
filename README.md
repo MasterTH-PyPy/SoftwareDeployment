@@ -85,6 +85,34 @@ an und öffnet die Konsole zur Einrichtung von Dienstkonto, Kennwort und Dienst.
 4. Im **Web-Interface**: Pakete anlegen/hochladen, Zuweisungen setzen, Clients
    freigeben. Enrollment-Key notieren für die Client-Installation.
 
+## Agent verteilen und entfernen (Push)
+
+Unter **Agent-Verteilung** bringt der Server den Agent selbst auf neue Rechner –
+Auswahl aus dem AD oder per Rechnername. Ablauf wie beim SCCM-Client-Push: Setup
+über `\\PC\ADMIN$` kopieren, per temporärem Remote-Dienst still als LocalSystem
+ausführen. Statt des Enrollment-Keys erhält jeder Rechner ein Einmal-Token
+(an den Rechnernamen gebunden, 2 h gültig, nach der Registrierung verbraucht).
+
+Einmalig einrichten:
+
+- **Push-Konto** (Agent-Verteilung → Push-Konto): eigenes Dienstkonto, Kennwort
+  wird DPAPI-verschlüsselt gespeichert. Das Konto muss auf den Clients lokaler
+  Administrator sein – per GPO *Computerkonfiguration → Richtlinien →
+  Windows-Einstellungen → Sicherheitseinstellungen → Eingeschränkte Gruppen*
+  (oder Gruppenrichtlinien-Einstellungen → Lokale Benutzer und Gruppen).
+- **Firewall** auf den Clients, Domänenprofil (GPO, *Windows Defender Firewall
+  mit erweiterter Sicherheit → Eingehende Regeln*, vordefinierte Regeln):
+  „Datei- und Druckerfreigabe (SMB eingehend)" und „Remotedienstverwaltung
+  (NP eingehend)". WinRM wird nicht benötigt.
+- **Agent-Setup** hochladen (`SoftwareDeployment-Agent-Setup-x.y.z.exe`) und unter
+  *Einstellungen* die öffentliche Server-URL eintragen.
+
+**Entfernen** (Clients → „Agent deinstallieren"): Der Agent deinstalliert sich beim
+nächsten Abruf selbst, nachdem der Server die Anforderung bestätigt hat. Reagiert er
+nicht (offline, defekt, Agent älter als 0.4.0), entfernt der Server ihn nach
+3 Abrufintervallen (mind. 15 min) per Push-Konto aus der Ferne. Danach wird der
+Client-Eintrag gelöscht. „Eintrag löschen" entfernt dagegen nur den Datensatz.
+
 ## Lizenz / Eigentum
 
 Logo unter

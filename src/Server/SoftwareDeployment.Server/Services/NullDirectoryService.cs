@@ -19,6 +19,9 @@ public sealed class NullDirectoryService : IDirectoryService
     public IReadOnlyList<DirectoryPrincipal> Search(AssignmentTargetType kind, string? filter, int max = 100)
         => [];
 
+    public IReadOnlyList<DirectoryComputer> ListComputers(string? filter, int max = 5000)
+        => [];
+
     public bool ValidateCredentials(string username, string password) => false;
 
     public bool IsUserInGroup(string username, string groupIdentifier) => false;

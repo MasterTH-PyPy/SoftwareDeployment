@@ -31,6 +31,20 @@ public sealed class ClientEntity
     public string? CertificateSubject { get; set; }
     public DateTime? CertificateNotAfterUtc { get; set; }
 
+    // ---- agent undeployment (remove the agent itself from this PC) ----
+    /// <summary>Set when an admin asked to remove the agent. The agent uninstalls itself
+    /// on its next poll; if it doesn't answer, the server removes it remotely.</summary>
+    public DateTime? AgentRemovalRequestedAtUtc { get; set; }
+
+    /// <summary>When the agent confirmed it is uninstalling itself.</summary>
+    public DateTime? AgentRemovalAckAtUtc { get; set; }
+
+    /// <summary>When the remote fallback (uninstall via the push account) was started.</summary>
+    public DateTime? AgentRemovalRemoteAtUtc { get; set; }
+
+    /// <summary>Human-readable progress or error of the removal, shown in the admin UI.</summary>
+    public string? AgentRemovalStatus { get; set; }
+
     public ICollection<ClientPackageStateEntity> PackageStates { get; set; } = new List<ClientPackageStateEntity>();
     public ICollection<InstallLogEntity> Logs { get; set; } = new List<InstallLogEntity>();
 }
@@ -451,6 +465,56 @@ public sealed class ClientSidEntity
     public string Sid { get; set; } = string.Empty;
 }
 
+/// <summary>Kind of remote operation on the agent itself.</summary>
+public enum AgentPushKind
+{
+    Install = 0,
+    Uninstall = 1,
+}
+
+public enum AgentPushStatus
+{
+    Queued = 0,
+    Running = 1,
+    Succeeded = 2,
+    Failed = 3,
+}
+
+/// <summary>
+/// One remote install or uninstall of the agent on a target PC, carried out by the
+/// server via the target's ADMIN$ share and a temporary remote service, running
+/// under the configured push account.
+/// </summary>
+public sealed class AgentPushJobEntity
+{
+    public int Id { get; set; }
+    public AgentPushKind Kind { get; set; }
+
+    /// <summary>Host name or FQDN as selected/entered.</summary>
+    public string TargetHost { get; set; } = string.Empty;
+
+    /// <summary>Linked client: for an uninstall the client being removed; for an
+    /// install the client that registered afterwards (if found).</summary>
+    public Guid? ClientId { get; set; }
+
+    public AgentPushStatus Status { get; set; }
+
+    /// <summary>Current step while running, e.g. "Kopiere Setup".</summary>
+    public string? Stage { get; set; }
+
+    /// <summary>Result or error message.</summary>
+    public string? Message { get; set; }
+
+    /// <summary>Tail of the remote setup/uninstall log, for diagnostics.</summary>
+    public string? Log { get; set; }
+
+    public int? ExitCode { get; set; }
+    public string RequestedBy { get; set; } = string.Empty;
+    public DateTime CreatedUtc { get; set; }
+    public DateTime? StartedUtc { get; set; }
+    public DateTime? FinishedUtc { get; set; }
+}
+
 public sealed class SettingsEntity
 {
     public int Id { get; set; } = 1;
@@ -513,4 +577,22 @@ public sealed class SettingsEntity
     public string? AgentUpdatePayloadName { get; set; }
     public string? AgentUpdateSha256 { get; set; }
     public long AgentUpdateSize { get; set; }
+
+    // ---- agent push (remote installation of the agent itself) ----
+    /// <summary>
+    /// Account the server uses to reach target PCs (ADMIN$ share + remote service
+    /// control), e.g. "PFUNGSTADT\svc-agentpush". Must be a local administrator on
+    /// the clients; a dedicated account (not a domain admin) is recommended.
+    /// </summary>
+    public string? PushUsername { get; set; }
+
+    /// <summary>Password of <see cref="PushUsername"/>, DPAPI-protected (never clear text).</summary>
+    public string? PushPasswordProtected { get; set; }
+
+    /// <summary>Stored agent setup (SoftwareDeployment-Agent-Setup.exe) pushed to new PCs.</summary>
+    public string? AgentSetupStoredName { get; set; }
+    public string? AgentSetupFileName { get; set; }
+    public string? AgentSetupSha256 { get; set; }
+    public long AgentSetupSize { get; set; }
+    public DateTime? AgentSetupUploadedUtc { get; set; }
 }
