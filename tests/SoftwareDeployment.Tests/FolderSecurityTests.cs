@@ -76,7 +76,7 @@ public sealed class FolderSecurityTests : AgentFolderTest, IClassFixture<Standar
         Denied(() => File.ReadAllText(AgentPaths.ConfigFile));
         Denied(() => Directory.CreateDirectory(Path.Combine(AgentPaths.OptionalRequestsDir, "evil")));
         Denied(() => File.WriteAllText(AgentPaths.StateFile, "{}"));
-        _user.Run(() => Assert.Throws<UnauthorizedAccessException>(
+        _user.Run(() => Assert.Throws<IOException>( // "access denied" when renaming
             () => Directory.Move(AgentPaths.BaseDir, AgentPaths.BaseDir + "2")));
 
         _user.Run(() =>
