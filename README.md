@@ -4,10 +4,6 @@ Zentrale Softwareverteilung für Windows-/AD-Umgebungen als Client-/Server-Lösu
 (.NET 10). Ablösung eines GPO-Logon-Skripts durch einen pollenden Client-Dienst
 und einen zentral administrierbaren Server mit Web-Interface.
 
-> **Status:** Server + Server-Konsole + Server-Installer stehen. Der Client
-> (Dienst + GUI) und sein Installer folgen als Nächstes. Die Git-Struktur ist
-> bereits darauf ausgelegt.
-
 ## Highlights
 
 - **Pull statt Push**: Client-Dienst fragt den Server alle *n* Minuten (Standard 5).
@@ -30,8 +26,11 @@ src/
   Shared/   SoftwareDeployment.Shared           Vertrag (DTOs, Enums, Routen)
   Server/   SoftwareDeployment.Server            ASP.NET Core 10: Client-API + Blazor-Web-Interface
             SoftwareDeployment.Server.Console    WinForms: Dienst/Kennwort/Abhängigkeiten/AD-Test
-  Client/   (folgt)
-installers/ server/  Inno-Setup + build-server.ps1
+  Client/   SoftwareDeployment.Client.Service    Agent-Dienst (LocalSystem)
+            SoftwareDeployment.Client.Gui        Agent-GUI (Self-Service, Status)
+            SoftwareDeployment.Client.Core       gemeinsame Agent-Logik
+tests/      SoftwareDeployment.Tests             Tests (laufen bei jedem Push auf GitHub)
+installers/ server/, client/  Inno-Setup + build-*.ps1
 docs/       architecture.md
 ```
 
@@ -112,6 +111,29 @@ nächsten Abruf selbst, nachdem der Server die Anforderung bestätigt hat. Reagi
 nicht (offline, defekt, Agent älter als 0.4.0), entfernt der Server ihn nach
 3 Abrufintervallen (mind. 15 min) per Push-Konto aus der Ferne. Danach wird der
 Client-Eintrag gelöscht. „Eintrag löschen" entfernt dagegen nur den Datensatz.
+
+## Betrieb
+
+**Netzwerk.** Adresse und Ports, auf denen der Server lauscht: Server-Konsole →
+*Netzwerk* (gespeichert in `server-binding.json`, bleibt bei Updates erhalten; die
+Firewall-Regel wird angepasst). Von welchen IP-Adressen Clients bzw. Admins zugreifen
+dürfen: Web-Interface → *Einstellungen → Zugriff nach IP-Adresse*, zwei getrennte
+Listen. Ausgesperrt? Der Server selbst kommt immer rein, und die Konsole kann beide
+Listen löschen.
+
+**Sicherung.** Die Datenbank wird täglich und vor jedem Server-Update nach
+`data\backups` gesichert (Anzahl einstellbar), ohne Paketdateien. Der Ordner gehört
+zusätzlich in die normale Datensicherung; die Deinstallation des Servers löscht `data`.
+Wiederherstellen: Dienst stoppen, `data\deployment.db` durch die Sicherung ersetzen,
+Dienst starten. Kennwörter und Keys sind an den Server gebunden (DPAPI) und müssen
+nach einem Umzug auf einen anderen Rechner neu gesetzt werden.
+
+**Aufbewahrung.** Installationslogs werden standardmäßig nach 180 Tagen gelöscht.
+
+**Agent auf dem PC.** Die GUI läuft mit den Rechten des Benutzers: Status, Pakete und
+optionale Pakete für alle; Registrierung, Protokoll und Debug-Lauf über „Als
+Administrator öffnen". Der Datenordner `%ProgramData%\SoftwareDeployment\Agent` ist
+nur für SYSTEM und Administratoren beschreibbar.
 
 ## Lizenz / Eigentum
 

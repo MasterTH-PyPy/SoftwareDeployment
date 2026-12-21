@@ -145,8 +145,10 @@ Für den Test selbst gibt es im **Agent-GUI auf dem Client** (elevated, wie
 
 1. **Katalog laden**: `GET /api/v1/packages/debug-catalog` liefert *alle*
    Pakete mit allen Versionen (Name, „Aktiv"-Status, „aktuell"-Markierung) –
-   unabhängig von Zuweisung, Freigabe oder `IsEnabled`. Nur ein freigegebener
-   Client darf das abfragen.
+   unabhängig von Zuweisung, Freigabe oder `IsEnabled`. Weil ein Debug-Lauf
+   damit an jedes Paket kommt (auch an enthaltene Lizenzschlüssel), muss ein
+   Super-Admin ihn vorher für diesen PC freischalten: Clients → PC →
+   „Debug-Lauf freischalten", gilt 8 Stunden (`Clients.DebugAllowedUntilUtc`).
 2. Der Admin wählt Paket + Version aus und startet **„Debug-Lauf starten"**.
 3. `GET /api/v1/packages/{id}/debug-task?version=…` liefert den fertigen
    `DeploymentTaskDto` für genau diese Version
@@ -155,7 +157,7 @@ Für den Test selbst gibt es im **Agent-GUI auf dem Client** (elevated, wie
    Abhängigkeiten. Die Aufgabe ist als `IsDebugRun = true` markiert.
 4. Der Agent lädt Payload/Step-Payloads über eigene Endpunkte
    (`…/debug-payload`, `/steps/{id}/debug-payload`), die ebenfalls ohne
-   Zuweisungsprüfung auskommen (nur: freigegebener Client), und führt die
+   Zuweisungsprüfung auskommen (nur: freigeschalteter Client), und führt die
    Installation bzw. die Steps genau wie sonst mit `InstallRunner` aus.
 5. **Live-Fortschritt pro Step**: `InstallRunner` ruft dabei einen optionalen
    Callback (`Action<DebugStepProgress>`) auf – vor jedem Step („Wird
