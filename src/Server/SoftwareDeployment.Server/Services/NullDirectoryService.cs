@@ -26,6 +26,6 @@ public sealed class NullDirectoryService : IDirectoryService
 
     public bool IsUserInGroup(string username, string groupIdentifier) => false;
 
-    public IReadOnlyCollection<string> GetEffectiveSids(string machineName, string? userName)
+    public IReadOnlyCollection<string>? GetEffectiveSids(string machineName, string? userName)
         => [];
 }

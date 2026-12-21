@@ -34,7 +34,7 @@ public sealed class ServerTlsInfo(IServer server)
         try
         {
             using var tcp = new TcpClient();
-            await tcp.ConnectAsync(IPAddress.Loopback, port, ct);
+            await tcp.ConnectAsync(ProbeAddress(httpsAddr), port, ct);
             await using var ssl = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false,
                 userCertificateValidationCallback: (_, _, _, _) => true); // read-only probe over loopback
             await ssl.AuthenticateAsClientAsync(
@@ -56,6 +56,14 @@ public sealed class ServerTlsInfo(IServer server)
         hex.Length < 2
             ? hex
             : string.Join(':', Enumerable.Range(0, hex.Length / 2).Select(i => hex.Substring(i * 2, 2)));
+
+    /// <summary>Loopback, unless the server listens on one specific address only.</summary>
+    private static IPAddress ProbeAddress(string address)
+        => Uri.TryCreate(address, UriKind.Absolute, out Uri? uri)
+           && IPAddress.TryParse(uri.Host.Trim('[', ']'), out IPAddress? ip)
+           && !ip.Equals(IPAddress.Any) && !ip.Equals(IPAddress.IPv6Any)
+            ? ip
+            : IPAddress.Loopback;
 
     private static int ExtractPort(string address)
     {

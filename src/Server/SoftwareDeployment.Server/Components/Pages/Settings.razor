@@ -10,6 +10,9 @@
 @inject Microsoft.Extensions.Options.IOptions<ServerOptions> Options
 @inject AuditService Audit
 @inject ServerTlsInfo ServerTls
+@inject DatabaseBackup Backups
+@inject NetworkFilter NetFilter
+@inject IHttpContextAccessor HttpCtx
 
 <h1>Einstellungen</h1>
 
@@ -184,6 +187,76 @@
 </div>
 
 <div class="card">
+    <h2>Zugriff nach IP-Adresse</h2>
+    <p class="muted">
+        Beschränkt, von wo der Server erreichbar ist. Netze wie <span class="mono">10.1.0.0/16</span> oder einzelne
+        Adressen, eine pro Zeile. Leer = keine Einschränkung. Vom Server selbst geht es immer; im Notfall
+        lassen sich beide Listen in der Server-Konsole (Reiter „Netzwerk") löschen.
+    </p>
+    <div class="field-row">
+        <div class="field">
+            <label>Clients (Agent-Schnittstelle)</label>
+            <textarea rows="4" class="mono" @bind="_clientNets"></textarea>
+        </div>
+        <div class="field">
+            <label>Web-Interface (Admins)</label>
+            <textarea rows="4" class="mono" @bind="_adminNets"></textarea>
+            <span class="muted" style="font-size:.8rem;">Deine Adresse: <span class="mono">@(_ownIp?.ToString() ?? "unbekannt")</span></span>
+        </div>
+    </div>
+    @if (_netConfirm)
+    {
+        <div class="alert alert-warning">
+            @(_ownIp is null ? "Deine eigene Adresse ist nicht bekannt" : $"Deine Adresse {_ownIp} ist nicht in der Admin-Liste").
+            Beim nächsten Aufruf könntest du ausgesperrt sein.
+            <button class="btn btn-sm btn-danger" @onclick="() => SaveNetworks(true)">Trotzdem speichern</button>
+        </div>
+    }
+    @if (_netMsg is not null)
+    {
+        <div class="alert @(_netOk ? "alert-success" : "alert-danger")">@_netMsg</div>
+    }
+    <button class="btn btn-primary" @onclick="() => SaveNetworks(false)">Speichern</button>
+</div>
+
+<div class="card">
+    <h2>Datenbank-Sicherung &amp; Aufbewahrung</h2>
+    <p class="muted">
+        Die Datenbank wird täglich gesichert, außerdem vor jedem Server-Update. Ordner:
+        <span class="mono">@Backups.Directory</span>. Die Paketdateien sind nicht enthalten. Für den Fall, dass der
+        Server ausfällt, den Ordner zusätzlich in die normale Datensicherung aufnehmen.
+    </p>
+    <div class="field-row">
+        <div class="field">
+            <label>Tägliche Sicherungen behalten</label>
+            <input type="number" min="1" max="365" @bind="_backupKeep" />
+        </div>
+        <div class="field">
+            <label>Installationslogs löschen nach (Tage, 0 = nie)</label>
+            <input type="number" min="0" max="3650" @bind="_retentionDays" />
+        </div>
+    </div>
+    <p>
+        @if (_backups.Count == 0)
+        {
+            <span class="muted">Noch keine Sicherung vorhanden.</span>
+        }
+        else
+        {
+            <span>Letzte Sicherung: @Fmt.Local(_backups[0].CreatedUtc, "dd.MM.yyyy HH:mm") (@((_backups[0].Size / 1024d / 1024d).ToString("0.0")) MB), insgesamt @_backups.Count.</span>
+        }
+    </p>
+    @if (_maintMsg is not null)
+    {
+        <div class="alert @(_maintOk ? "alert-success" : "alert-danger")">@_maintMsg</div>
+    }
+    <div class="actions">
+        <button class="btn btn-primary" @onclick="SaveMaintenance">Speichern</button>
+        <button class="btn" @onclick="BackupNow">Jetzt sichern</button>
+    </div>
+</div>
+
+<div class="card">
     <h2>Active-Directory-Anmeldung</h2>
     <p class="muted">
         Erlaubt die Anmeldung mit Domänen-Konten. Mitglieder der Admin-Gruppe (auch
@@ -302,9 +375,78 @@
     private string _superAdminLogins = "";
     private bool _adSaved;
 
+    private string _clientNets = "", _adminNets = "";
+    private System.Net.IPAddress? _ownIp;
+    private bool _netConfirm, _netOk;
+    private string? _netMsg;
+
+    private int _backupKeep = 14, _retentionDays = 180;
+    private List<BackupFile> _backups = new();
+    private bool _maintOk;
+    private string? _maintMsg;
+
+    private async Task SaveNetworks(bool confirmed)
+    {
+        _netMsg = null;
+        _netConfirm = false;
+        var clients = NetworkFilter.Parse(_clientNets);
+        var admins = NetworkFilter.Parse(_adminNets);
+        var invalid = clients.Invalid.Concat(admins.Invalid).ToList();
+        if (invalid.Count > 0)
+        {
+            _netOk = false;
+            _netMsg = "Ungültig: " + string.Join(", ", invalid) + ". Erwartet wird z. B. 10.1.0.0/16 oder 10.1.2.3.";
+            return;
+        }
+        if (!confirmed && admins.Ranges.Count > 0
+            && (_ownIp is null || !(System.Net.IPAddress.IsLoopback(_ownIp) || admins.Ranges.Any(r => r.Contains(_ownIp)))))
+        {
+            _netConfirm = true;
+            return;
+        }
+        await SettingsSvc.SaveNetworksAsync(_clientNets, _adminNets);
+        NetFilter.Invalidate();
+        _netOk = true;
+        _netMsg = "Gespeichert, gilt sofort.";
+        await Audit.LogAsync("IP-Beschränkung gespeichert", null,
+            $"Clients: {(clients.Ranges.Count == 0 ? "alle" : _clientNets.Trim())}; Web: {(admins.Ranges.Count == 0 ? "alle" : _adminNets.Trim())}");
+    }
+
+    private async Task SaveMaintenance()
+    {
+        await SettingsSvc.SaveMaintenanceAsync(_retentionDays, _backupKeep);
+        _maintOk = true;
+        _maintMsg = "Gespeichert.";
+        await Audit.LogAsync("Sicherung/Aufbewahrung gespeichert", null, $"{_backupKeep} Sicherungen, Logs {_retentionDays} Tage");
+    }
+
+    private async Task BackupNow()
+    {
+        try
+        {
+            string file = await Backups.CreateAsync(_backupKeep);
+            _maintOk = true;
+            _maintMsg = "Gesichert: " + Path.GetFileName(file);
+        }
+        catch (Exception ex)
+        {
+            _maintOk = false;
+            _maintMsg = "Sicherung fehlgeschlagen: " + ex.Message;
+        }
+        _backups = Backups.List();
+    }
+
     protected override async Task OnInitializedAsync()
     {
+        System.Net.IPAddress? ip = HttpCtx.HttpContext?.Connection.RemoteIpAddress;
+        _ownIp = ip is { IsIPv4MappedToIPv6: true } ? ip.MapToIPv4() : ip;
+
         var s = await SettingsSvc.GetAsync();
+        _clientNets = s.AllowedClientNetworks ?? "";
+        _adminNets = s.AllowedAdminNetworks ?? "";
+        _backupKeep = s.BackupKeepCount;
+        _retentionDays = s.LogRetentionDays;
+        _backups = Backups.List();
         _pollInterval = s.PollIntervalSeconds;
         _autoApprove = s.AutoApproveClients;
         _orgName = s.OrganizationName;

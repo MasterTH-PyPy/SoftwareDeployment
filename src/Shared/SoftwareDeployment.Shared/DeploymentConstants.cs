@@ -11,6 +11,9 @@ public static class DeploymentConstants
     public const string ClientServiceName = "SoftwareDeploymentAgent";
     public const string ClientServiceDisplayName = "Software Deployment Agent";
 
+    /// <summary>Listen address/ports written by the server console, next to the server exe.</summary>
+    public const string ServerBindingFile = "server-binding.json";
+
     public const int DefaultHttpsPort = 8443;
     public const int DefaultPollIntervalSeconds = 300;
 

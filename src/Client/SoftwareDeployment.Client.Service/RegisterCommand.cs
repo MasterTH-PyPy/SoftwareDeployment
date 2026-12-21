@@ -36,6 +36,7 @@ public static class RegisterCommand
         string? pin = CertPinning.Normalize(fingerprint);
         try
         {
+            FolderSecurity.Secure(resetUntrustedConfig: true);
             AgentConfigStore.SavePendingEnrollment(server, key, pin);
         }
         catch (Exception ex)

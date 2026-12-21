@@ -195,7 +195,7 @@ public sealed class WindowsDirectoryService(ILogger<WindowsDirectoryService> log
             .ToList();
     }
 
-    public IReadOnlyCollection<string> GetEffectiveSids(string machineName, string? userName)
+    public IReadOnlyCollection<string>? GetEffectiveSids(string machineName, string? userName)
     {
         var sids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
@@ -218,6 +218,7 @@ public sealed class WindowsDirectoryService(ILogger<WindowsDirectoryService> log
         catch (Exception ex)
         {
             logger.LogError(ex, "Resolving effective SIDs failed for {Machine}/{User}", machineName, userName);
+            return null; // incl. partial results: a missing group could be an exclusion
         }
         return sids;
     }

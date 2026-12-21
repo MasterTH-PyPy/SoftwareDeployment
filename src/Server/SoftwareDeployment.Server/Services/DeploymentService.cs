@@ -55,15 +55,12 @@ public sealed class DeploymentService(
             return response; // Pending/Rejected clients get no work.
         }
 
-        IReadOnlyCollection<string> effectiveSids =
-            directory.GetEffectiveSids(client.MachineName, req.CurrentUser);
-
-        if (effectiveSids.Count == 0 && !directory.IsAvailable)
-            logger.LogWarning(
-                "Directory unavailable; client {Machine} only receives direct (client-targeted) assignments.",
+        ClientSids resolved = await EffectiveSids.ResolveAsync(db, directory, client, req.CurrentUser, ct);
+        List<string> sidList = resolved.Sids;
+        if (!resolved.FromDirectory)
+            logger.LogWarning("Active Directory nicht erreichbar - {Machine} wird mit den zuletzt bekannten Gruppen bewertet.",
                 client.MachineName);
 
-        var sidList = effectiveSids.ToList();
         string clientIdKey = client.Id.ToString();
 
         // Cache the client's effective SIDs so group-admin scoping is a pure DB
@@ -72,7 +69,7 @@ public sealed class DeploymentService(
             .Where(x => x.ClientId == client.Id)
             .Select(x => x.Sid)
             .ToListAsync(ct);
-        if (!storedSids.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(sidList))
+        if (resolved.FromDirectory && !storedSids.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(sidList))
         {
             List<ClientSidEntity> toRemove = await db.ClientSids
                 .Where(x => x.ClientId == client.Id).ToListAsync(ct);
@@ -99,6 +96,8 @@ public sealed class DeploymentService(
         // admin forces it or a hard dependency pulls it in anyway (see below).
         HashSet<int> excludedPackageIds = matchingAssignments
             .Where(a => a.IsExclusion).Select(a => a.PackageId).ToHashSet();
+        if (resolved.Unknown)
+            excludedPackageIds.UnionWith(await EffectiveSids.PackagesWithDirectoryExclusionAsync(db, ct));
 
         // Forced packages (admin pressed "Force") are delivered even if not assigned.
         HashSet<int> forcedPackageIds = (await db.ClientPackageStates

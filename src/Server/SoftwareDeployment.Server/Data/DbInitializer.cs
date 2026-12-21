@@ -24,6 +24,8 @@ public static class DbInitializer
         Directory.CreateDirectory(options.ResolveDataDirectory(env.ContentRootPath));
         Directory.CreateDirectory(options.ResolvePackagesDirectory(env.ContentRootPath));
 
+        await sp.GetRequiredService<DatabaseBackup>().BeforeUpdateAsync(logger);
+
         var factory = sp.GetRequiredService<IDbContextFactory<DeploymentDbContext>>();
         await using (DeploymentDbContext db = await factory.CreateDbContextAsync())
         {

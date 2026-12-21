@@ -43,6 +43,7 @@ public interface IDirectoryService
     /// All SIDs that apply to a client: the computer account SID + its recursive
     /// group SIDs, plus the logged-on user SID + its recursive group SIDs. These
     /// are matched against assignment SIDs to decide what the client should get.
+    /// Null when the directory could not be queried - which is not the same as "none".
     /// </summary>
-    IReadOnlyCollection<string> GetEffectiveSids(string machineName, string? userName);
+    IReadOnlyCollection<string>? GetEffectiveSids(string machineName, string? userName);
 }

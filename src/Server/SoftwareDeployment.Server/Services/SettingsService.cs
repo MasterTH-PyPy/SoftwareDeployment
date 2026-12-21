@@ -75,6 +75,26 @@ public sealed class SettingsService(
         return v;
     }
 
+    // ---- maintenance / access restriction ---------------------------------
+
+    public async Task SaveMaintenanceAsync(int logRetentionDays, int backupKeepCount, CancellationToken ct = default)
+    {
+        await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
+        SettingsEntity s = await EnsureAsync(db, ct);
+        s.LogRetentionDays = Math.Clamp(logRetentionDays, 0, 3650);
+        s.BackupKeepCount = Math.Clamp(backupKeepCount, 1, 365);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task SaveNetworksAsync(string? clientNetworks, string? adminNetworks, CancellationToken ct = default)
+    {
+        await using DeploymentDbContext db = await dbFactory.CreateDbContextAsync(ct);
+        SettingsEntity s = await EnsureAsync(db, ct);
+        s.AllowedClientNetworks = string.IsNullOrWhiteSpace(clientNetworks) ? null : clientNetworks.Trim();
+        s.AllowedAdminNetworks = string.IsNullOrWhiteSpace(adminNetworks) ? null : adminNetworks.Trim();
+        await db.SaveChangesAsync(ct);
+    }
+
     // ---- Active Directory login -----------------------------------------
 
     public async Task SaveAdLoginAsync(

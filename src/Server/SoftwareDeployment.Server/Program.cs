@@ -17,6 +17,11 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     ContentRootPath = AppContext.BaseDirectory,
 });
 
+// Listen address/ports set in the server console. A separate file, because the
+// installer replaces appsettings.json on every update.
+builder.Configuration.AddJsonFile(
+    Path.Combine(AppContext.BaseDirectory, SoftwareDeployment.Shared.DeploymentConstants.ServerBindingFile), optional: true);
+
 // Run as a Windows Service when there is no console (installed mode).
 builder.Host.UseWindowsService(o => o.ServiceName = SoftwareDeployment.Shared.DeploymentConstants.ServerServiceName);
 
@@ -67,6 +72,11 @@ builder.Services.AddSingleton<AgentPushService>();
 builder.Services.AddSingleton<PushEnrollmentTokens>();
 builder.Services.AddHostedService<AgentPushWorker>();
 builder.Services.AddHostedService<AgentRemovalMonitor>();
+
+builder.Services.AddSingleton<DatabaseBackup>();
+builder.Services.AddHostedService<MaintenanceService>();
+builder.Services.AddSingleton<NetworkFilter>();
+builder.Services.AddHttpContextAccessor();
 
 // ---- authentication (admin web interface) ----------------------------------
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -154,6 +164,24 @@ if (certOptions.Mode != ClientCertificateMode.Off)
 
 // ---- middleware pipeline ----------------------------------------------------
 app.UseForwardedHeaders();
+
+// IP restriction (Einstellungen -> Zugriff). Directly after the forwarded headers, so it
+// sees the real client address and nothing else runs for a blocked one.
+app.Use(async (ctx, next) =>
+{
+    var filter = ctx.RequestServices.GetRequiredService<NetworkFilter>();
+    if (!await filter.IsAllowedAsync(ctx.Connection.RemoteIpAddress, ctx.Connection.LocalIpAddress,
+            clientApi: ctx.Request.Path.StartsWithSegments("/api"), ctx.RequestAborted))
+    {
+        app.Logger.LogWarning("Zugriff von {Ip} auf {Path} durch die IP-Beschränkung abgewiesen.",
+            ctx.Connection.RemoteIpAddress, ctx.Request.Path);
+        ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+        ctx.Response.ContentType = "text/plain; charset=utf-8";
+        await ctx.Response.WriteAsync("Zugriff von dieser IP-Adresse ist nicht erlaubt.");
+        return;
+    }
+    await next();
+});
 
 // Baseline security headers. The CSP forbids inline/external scripts (Blazor needs
 // only 'self'), external images/fonts/styles (which also blocks data exfiltration

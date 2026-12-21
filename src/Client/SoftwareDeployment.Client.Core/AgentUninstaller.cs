@@ -12,7 +12,7 @@ public static class AgentUninstaller
     /// <summary>Minimum gap between attempts, so a failing uninstall doesn't loop every poll.</summary>
     private static readonly TimeSpan RetryCooldown = TimeSpan.FromMinutes(30);
 
-    private static string AttemptFile => Path.Combine(AgentPaths.BaseDir, "update", "uninstall-attempt.txt");
+    private static string AttemptFile => Path.Combine(AgentPaths.UpdateDir, "uninstall-attempt.txt");
 
     /// <summary>False while a previous attempt is younger than the cooldown.</summary>
     public static bool ShouldAttempt()

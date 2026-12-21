@@ -50,3 +50,6 @@ logs/
 # ---- OS noise ----
 .DS_Store
 Thumbs.db
+
+# Per-server listen address, written by the server console
+server-binding.json

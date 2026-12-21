@@ -80,6 +80,11 @@ public static class SchemaUpgrader
         ("Clients", "AgentRemovalAckAtUtc", "TEXT NULL"),
         ("Clients", "AgentRemovalRemoteAtUtc", "TEXT NULL"),
         ("Clients", "AgentRemovalStatus", "TEXT NULL"),
+        ("Clients", "DebugAllowedUntilUtc", "TEXT NULL"),
+        ("Settings", "LogRetentionDays", "INTEGER NOT NULL DEFAULT 180"),
+        ("Settings", "BackupKeepCount", "INTEGER NOT NULL DEFAULT 14"),
+        ("Settings", "AllowedClientNetworks", "TEXT NULL"),
+        ("Settings", "AllowedAdminNetworks", "TEXT NULL"),
     };
 
     /// <summary>Tables introduced after the first release; created on existing DBs.

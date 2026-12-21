@@ -7,6 +7,7 @@ public partial class MainForm : Form
     public MainForm()
     {
         InitializeComponent();
+        InitializeNetworkTab();
         txtServerDir.Text = AppContext.BaseDirectory;
     }
 
