@@ -66,8 +66,10 @@ Wait-For 'Ergebnis am Server' { (python $db sql 'select InstalledVersion v,Statu
 Step 'Web-Seiten'
 $o=@{SkipCertificateCheck=$true;SkipHttpErrorCheck=$true}
 $ws=$null; $cpw='Test-'+[guid]::NewGuid()
-Invoke-WebRequest https://localhost:8443/account/set-initial-password -Method Post -Body @{password=$cpw;confirm=$cpw} -SessionVariable ws @o | Out-Null
-Invoke-WebRequest https://localhost:8443/account/authenticate -Method Post -Body @{username='admin';password=$cpw;returnUrl='/'} -WebSession $ws @o | Out-Null
+$r=Invoke-WebRequest https://localhost:8443/account/login -SessionVariable ws @o
+$tok=[regex]::Match($r.Content,'name="__RequestVerificationToken"[^>]*value="([^"]+)"').Groups[1].Value
+Invoke-WebRequest https://localhost:8443/account/set-initial-password -Method Post -Body @{password=$cpw;confirm=$cpw;__RequestVerificationToken=$tok} -WebSession $ws @o | Out-Null
+$r=Invoke-WebRequest https://localhost:8443/ -WebSession $ws @o; Write-Host "OK    nach Login: $($r.BaseResponse.RequestMessage.RequestUri) Cookies: $($ws.Cookies.GetAllCookies().Name -join ',')"
 $cid=((python $db sql 'select Id from Clients') | ConvertFrom-Json).Id
 foreach($t in @(@('/settings','Zugriff nach IP-Adresse','Letzte Sicherung','Deine Adresse'),@("/clients/$cid",'Debug-Lauf freischalten','TestApp'),@('/clients','Agent deinstallieren'),@('/agent-push','Push-Konto'),@('/packages','TestApp'))){
   $r=Invoke-WebRequest "https://localhost:8443$($t[0])" -WebSession $ws @o; $c=[Net.WebUtility]::HtmlDecode($r.Content)
@@ -80,9 +82,11 @@ function Shot($f){ $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=[Drawing.
 try{ Shot gui-admin }catch{ Write-Host "Screenshot: $_" }
 $gui.Refresh(); Check "GUI offen: '$($gui.MainWindowTitle)'" (-not $gui.HasExited)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+Add-Type -Name W -Namespace N -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindowEx(System.IntPtr p,System.IntPtr a,string c,string t); [DllImport("user32.dll")] public static extern System.IntPtr SendMessage(System.IntPtr h,int m,System.IntPtr w,System.IntPtr l);'
+function Tabs($h){ $c=[IntPtr]::Zero; while(($c=[N.W]::FindWindowEx($h,$c,$null,$null)) -ne [IntPtr]::Zero){ $n=[N.W]::SendMessage($c,0x1304,[IntPtr]::Zero,[IntPtr]::Zero); if($n -ne [IntPtr]::Zero){ return [int]$n } } }
 function Dump($id){ $r=[Windows.Automation.AutomationElement]::RootElement.FindFirst('Children',[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$id)); ($r.FindAll('Descendants',[Windows.Automation.Condition]::TrueCondition) | ? { $_.Current.ControlType.ProgrammaticName -match 'TabItem|Button' -and $_.Current.Name } | % { $_.Current.Name }) -join ' | ' }
-try{ $x=Dump $gui.Id; Check "Admin sieht: $x" ($x -match 'Konfiguration' -and $x -notmatch 'Als Administrator') }catch{ Write-Host "FAIL $_" }
-try{ runas /trustlevel:0x20000 C:\agent\SoftwareDeployment.Agent.Gui.exe; Start-Sleep 6; Shot gui-user; $u2=Get-Process SoftwareDeployment.Agent.Gui | ? Id -ne $gui.Id | select -First 1; $x=Dump $u2.Id; Check "Benutzer sieht: $x" ($x -match 'Als Administrator' -and $x -notmatch 'Konfiguration|Protokoll') }catch{ Write-Host "runas: $_" }
+try{ $x=Dump $gui.Id; $gui.Refresh(); $n=Tabs $gui.MainWindowHandle; Check "Admin sieht $n Reiter: $x" ($n -eq 6 -and $x -notmatch 'Als Administrator') }catch{ Write-Host "FAIL $_" }
+try{ runas /trustlevel:0x20000 C:\agent\SoftwareDeployment.Agent.Gui.exe; Start-Sleep 6; Shot gui-user; $u2=Get-Process SoftwareDeployment.Agent.Gui | ? Id -ne $gui.Id | select -First 1; $x=Dump $u2.Id; $n=Tabs $u2.MainWindowHandle; Check "Benutzer sieht $n Reiter: $x" ($n -eq 3 -and $x -match 'Als Administrator' -and $x -notmatch 'Konfiguration|Protokoll') }catch{ Write-Host "runas: $_" }
 $b64={param($s)[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s))}
 $n=Start-Process C:\agent\SoftwareDeployment.Agent.Gui.exe -PassThru -ArgumentList '--notice','--title',(& $b64 'EDV Stadt "Pfungstadt"'),'--text',(& $b64 "Zeile 1`nZeile 2 \"); Start-Sleep 4; $n.Refresh()
 try{ Shot notice }catch{}; Check "Hinweisfenster: '$($n.MainWindowTitle)'" ($n.MainWindowTitle -eq 'EDV Stadt "Pfungstadt"'); Stop-Process $n -Force
