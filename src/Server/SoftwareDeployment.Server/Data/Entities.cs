@@ -31,6 +31,9 @@ public sealed class ClientEntity
     public string? CertificateSubject { get; set; }
     public DateTime? CertificateNotAfterUtc { get; set; }
 
+    /// <summary>Until when this PC may use the debug run (access to every package).</summary>
+    public DateTime? DebugAllowedUntilUtc { get; set; }
+
     // ---- agent undeployment (remove the agent itself from this PC) ----
     /// <summary>Set when an admin asked to remove the agent. The agent uninstalls itself
     /// on its next poll; if it doesn't answer, the server removes it remotely.</summary>
@@ -595,4 +598,15 @@ public sealed class SettingsEntity
     public string? AgentSetupSha256 { get; set; }
     public long AgentSetupSize { get; set; }
     public DateTime? AgentSetupUploadedUtc { get; set; }
+
+    // ---- maintenance ----
+    /// <summary>Installation logs older than this are deleted; 0 = keep forever.</summary>
+    public int LogRetentionDays { get; set; } = 180;
+
+    /// <summary>Number of daily database backups to keep.</summary>
+    public int BackupKeepCount { get; set; } = 14;
+
+    // ---- access restriction (see NetworkFilter); empty = everyone ----
+    public string? AllowedClientNetworks { get; set; }
+    public string? AllowedAdminNetworks { get; set; }
 }

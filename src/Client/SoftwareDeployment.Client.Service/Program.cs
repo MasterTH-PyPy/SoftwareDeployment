@@ -9,6 +9,12 @@ if (args.Length > 0 && args[0].Equals("register", StringComparison.OrdinalIgnore
     return await RegisterCommand.RunAsync(args);
 }
 
+// Self-update: started by the old agent from the new version's staged files.
+if (args.Length > 0 && args[0].Equals(SoftwareDeployment.Client.Core.AgentUpdater.ApplyCommand, StringComparison.OrdinalIgnoreCase))
+{
+    return ApplyUpdateCommand.Run(args);
+}
+
 HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
 
 // Run as a Windows Service (installed mode) or console (debug).

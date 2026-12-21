@@ -15,6 +15,27 @@ public sealed class AgentState
 
     /// <summary>Optional (self-service) packages offered to this client, from the server.</summary>
     public List<AgentOptionalPackage> OptionalPackages { get; set; } = new();
+
+    /// <summary>Optional packages the user asked for that have not been installed yet
+    /// (e.g. because a dependency has to be installed first).</summary>
+    public List<int> RequestedOptionalIds { get; set; } = new();
+
+    /// <summary>What the service is working on right now.</summary>
+    public List<AgentRunningTask> RunningTasks { get; set; } = new();
+
+    // Connection details for display: the GUI usually runs without administrator rights
+    // and cannot read config.json (it holds the credentials).
+    public bool IsRegistered { get; set; }
+    public string ServerBaseUrl { get; set; } = string.Empty;
+    public Guid? ClientId { get; set; }
+}
+
+public sealed class AgentRunningTask
+{
+    public int PackageId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Version { get; set; } = string.Empty;
+    public bool Uninstall { get; set; }
 }
 
 /// <summary>An optional package the user can install from the GUI on demand.</summary>

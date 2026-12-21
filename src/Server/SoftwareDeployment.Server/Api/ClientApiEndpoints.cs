@@ -261,7 +261,8 @@ public static class ClientApiEndpoints
         // tracked/forced for it.
         List<string> knownSids = await db.ClientSids
             .Where(x => x.ClientId == client.Id).Select(x => x.Sid).ToListAsync(ct);
-        HashSet<int> assigned = await AllowedPackageIdsAsync(db, client, knownSids, ct);
+        HashSet<int> assigned = await AllowedPackageIdsAsync(
+            db, client, new ClientSids(knownSids, FromDirectory: false, Unknown: false), ct);
 
         foreach (InstallResultDto r in req.Results)
         {
@@ -383,15 +384,16 @@ public static class ClientApiEndpoints
 
     /// <summary>
     /// Packages that concern the client: assigned (directly or via one of the given
-    /// SIDs) and not excluded, forced (always wins, even over an exclusion), and —
+    /// SIDs) and not excluded, optional (self-service), forced (always wins, even over an exclusion), and —
     /// transitively — their dependencies (which the server hands out even without
     /// an assignment of their own; a hard dependency is not blocked by an exclusion
     /// on the dependency itself).
     /// </summary>
     private static async Task<HashSet<int>> AllowedPackageIdsAsync(
-        DeploymentDbContext db, ClientEntity client, List<string> sids, CancellationToken ct)
+        DeploymentDbContext db, ClientEntity client, ClientSids resolved, CancellationToken ct)
     {
         string clientIdKey = client.Id.ToString();
+        List<string> sids = resolved.Sids;
         List<(int PackageId, bool IsExclusion)> matches = await db.Assignments
                 .Where(a => (a.TargetType == AssignmentTargetType.Client && a.TargetSid == clientIdKey)
                             || (a.TargetType != AssignmentTargetType.Client && sids.Contains(a.TargetSid)))
@@ -400,6 +402,14 @@ public static class ClientApiEndpoints
 
         var result = matches.Where(m => !m.IsExclusion).Select(m => m.PackageId).ToHashSet();
         result.ExceptWith(matches.Where(m => m.IsExclusion).Select(m => m.PackageId));
+        if (resolved.Unknown)
+            result.ExceptWith(await EffectiveSids.PackagesWithDirectoryExclusionAsync(db, ct));
+
+        // Self-service packages are offered to every client (same rule as in the poll).
+        result.UnionWith(await db.Packages
+            .Where(p => p.IsOptional && p.IsEnabled && p.ApprovalStatus == PackageApprovalStatus.Approved)
+            .Select(p => p.Id)
+            .ToListAsync(ct));
 
         result.UnionWith(await db.ClientPackageStates
             .Where(s => s.ClientId == client.Id && s.ForceRequestedAtUtc != null)
@@ -460,10 +470,9 @@ public static class ClientApiEndpoints
 
         // Confirm the package concerns this client before serving it: assigned
         // (AD-based or direct), forced, or a dependency of one of those.
-        IReadOnlyCollection<string> sids =
-            directory.GetEffectiveSids(client.MachineName, client.LastKnownUser);
+        ClientSids sids = await EffectiveSids.ResolveAsync(db, directory, client, client.LastKnownUser, ct);
 
-        HashSet<int> allowed = await AllowedPackageIdsAsync(db, client, sids.ToList(), ct);
+        HashSet<int> allowed = await AllowedPackageIdsAsync(db, client, sids, ct);
         if (!allowed.Contains(packageId))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
@@ -501,10 +510,9 @@ public static class ClientApiEndpoints
 
         int packageId = step.PackageVersion.PackageId;
 
-        IReadOnlyCollection<string> sids =
-            directory.GetEffectiveSids(client.MachineName, client.LastKnownUser);
+        ClientSids sids = await EffectiveSids.ResolveAsync(db, directory, client, client.LastKnownUser, ct);
 
-        HashSet<int> allowed = await AllowedPackageIdsAsync(db, client, sids.ToList(), ct);
+        HashSet<int> allowed = await AllowedPackageIdsAsync(db, client, sids, ct);
         if (!allowed.Contains(packageId))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
@@ -558,12 +566,20 @@ public static class ClientApiEndpoints
 
     // ---- Debug-Lauf (see docs/architecture.md) ----------------------------
 
+    /// <summary>
+    /// Debug runs may fetch ANY package, so an admin has to unlock them per PC for a
+    /// limited time - otherwise every approved PC could read all packages, including
+    /// licence keys in packages that are not meant for it.
+    /// </summary>
+    private static bool DebugAllowed(ClientEntity client)
+        => client.Status == ClientApprovalStatus.Approved && client.DebugAllowedUntilUtc > DateTime.UtcNow;
+
     private static async Task<IResult> DebugCatalogAsync(
         HttpContext http, DeploymentDbContext db, DeploymentService deployment, CancellationToken ct)
     {
         (ClientEntity? client, IResult? failure) = await AuthenticateAsync(http, db, ct);
         if (failure is not null) return failure;
-        if (client!.Status != ClientApprovalStatus.Approved)
+        if (!DebugAllowed(client!))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
         List<DebugPackageDto> packages = await deployment.GetDebugCatalogAsync(ct);
@@ -583,7 +599,7 @@ public static class ClientApiEndpoints
     {
         (ClientEntity? client, IResult? failure) = await AuthenticateAsync(http, db, ct);
         if (failure is not null) return failure;
-        if (client!.Status != ClientApprovalStatus.Approved)
+        if (!DebugAllowed(client!))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (string.IsNullOrWhiteSpace(version))
             return Results.BadRequest("version ist erforderlich.");
@@ -611,7 +627,7 @@ public static class ClientApiEndpoints
     {
         (ClientEntity? client, IResult? failure) = await AuthenticateAsync(http, db, ct);
         if (failure is not null) return failure;
-        if (client!.Status != ClientApprovalStatus.Approved)
+        if (!DebugAllowed(client!))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
         PackageVersionEntity? pv = await db.PackageVersions
@@ -638,7 +654,7 @@ public static class ClientApiEndpoints
     {
         (ClientEntity? client, IResult? failure) = await AuthenticateAsync(http, db, ct);
         if (failure is not null) return failure;
-        if (client!.Status != ClientApprovalStatus.Approved)
+        if (!DebugAllowed(client!))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
         PackageStepEntity? step = await db.PackageSteps.FirstOrDefaultAsync(s => s.Id == stepId, ct);

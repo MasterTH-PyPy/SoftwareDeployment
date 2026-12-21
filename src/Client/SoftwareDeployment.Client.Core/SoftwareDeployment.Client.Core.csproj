@@ -17,4 +17,8 @@
     <ProjectReference Include="..\..\Shared\SoftwareDeployment.Shared\SoftwareDeployment.Shared.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="SoftwareDeployment.Tests" />
+  </ItemGroup>
+
 </Project>

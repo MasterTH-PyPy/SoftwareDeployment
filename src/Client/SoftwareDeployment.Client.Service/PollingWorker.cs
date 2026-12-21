@@ -28,8 +28,9 @@ public sealed class PollingWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        AgentPaths.EnsureCreated();
-        AgentLog.Info("Agent-Dienst gestartet.");
+        AgentLog.Info($"Agent-Dienst {ClientInfo.AgentVersion} gestartet.");
+        if (!await SecureFoldersAsync(stoppingToken)) return;
+        UpdateApplier.RemoveBackups(AppContext.BaseDirectory);
 
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailability;
@@ -61,6 +62,11 @@ public sealed class PollingWorker : BackgroundService
                     // Wait for the delay OR an early wake (network became available).
                     await _wake.WaitAsync(
                         TimeSpan.FromSeconds(Math.Clamp(delaySeconds, 15, 86_400)), stoppingToken);
+
+                    // Any user can trigger a wake, so never poll in a tight loop.
+                    TimeSpan sinceLast = DateTime.UtcNow - _lastPollStartUtc;
+                    if (sinceLast < TimeSpan.FromSeconds(ManualMinIntervalSeconds))
+                        await Task.Delay(TimeSpan.FromSeconds(ManualMinIntervalSeconds) - sinceLast, stoppingToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -79,6 +85,28 @@ public sealed class PollingWorker : BackgroundService
     }
 
     /// <summary>
+    /// The service executes files from its data folder as SYSTEM, so it must not start
+    /// working before that folder is protected against standard users.
+    /// </summary>
+    private static async Task<bool> SecureFoldersAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            try
+            {
+                FolderSecurity.Secure();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AgentLog.Error("Agent-Ordner konnte nicht abgesichert werden - es wird nichts ausgeführt, neuer Versuch in 5 Minuten: " + ex.Message);
+            }
+            try { await Task.Delay(TimeSpan.FromMinutes(5), ct); }
+            catch (OperationCanceledException) { return false; }
+        }
+    }
+
+    /// <summary>
     /// Watches the optional-requests folder: when the (user-context) GUI drops a
     /// request or a "sync now" marker there, wake the poll loop immediately so the
     /// optional install / refresh happens within seconds instead of at the next poll.
@@ -89,12 +117,11 @@ public sealed class PollingWorker : BackgroundService
         {
             var w = new FileSystemWatcher(AgentPaths.OptionalRequestsDir)
             {
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite,
+                NotifyFilter = NotifyFilters.FileName,
                 IncludeSubdirectories = false,
                 EnableRaisingEvents = true,
             };
             w.Created += (_, _) => Wake();
-            w.Changed += (_, _) => Wake();
             _optionalWatcher = w;
         }
         catch (Exception ex)
@@ -245,6 +272,9 @@ public sealed class PollingWorker : BackgroundService
                 : "Nicht registriert – in der Agent-GUI Server-URL und Enrollment-Key eingeben.");
             AgentState notReg = AgentStateStore.Load();
             notReg.Status = ClientApprovalStatus.Pending;
+            notReg.IsRegistered = false;
+            notReg.ServerBaseUrl = cfg.ServerBaseUrl;
+            notReg.ClientId = null;
             notReg.LastError = pending ? "Registrierung ausstehend (Server nicht erreichbar)." : "Nicht registriert.";
             notReg.LastPollUtc = DateTime.UtcNow;
             AgentStateStore.Save(notReg);
@@ -254,7 +284,21 @@ public sealed class PollingWorker : BackgroundService
         string apiKey = AgentConfigStore.GetApiKey(cfg)!;
         using var api = new DeploymentApiClient(cfg.ServerBaseUrl, cfg.ClientId, apiKey, cfg.PinnedServerCertSha256);
 
+        // Deliver results from earlier runs first: polling with results outstanding would
+        // make the server hand out the same work again.
+        await ResultOutbox.FlushAsync(api.ReportAsync, ct);
+
         AgentState state = AgentStateStore.Load();
+        state.IsRegistered = true;
+        state.ServerBaseUrl = cfg.ServerBaseUrl;
+        state.ClientId = cfg.ClientId;
+        state.RunningTasks.Clear(); // leftovers of an interrupted run
+
+        // Optional packages the user asked for: stay requested until they are installed.
+        (List<int> clicked, List<string> requestFiles) = OptionalRequests.Read();
+        state.RequestedOptionalIds = state.RequestedOptionalIds.Union(clicked)
+            .Where(id => !IsCurrentInstalled(state, id))
+            .ToList();
 
         var pollRequest = new PollRequest
         {
@@ -264,11 +308,12 @@ public sealed class PollingWorker : BackgroundService
                 .Where(p => p.Status == InstallResultStatus.Success)
                 .Select(p => new InstalledPackageDto { PackageId = p.PackageId, Version = p.Version })
                 .ToList(),
-            // One-shot optional installs the user requested in the GUI since last poll.
-            RequestedOptionalPackageIds = OptionalRequests.ReadAndClear(),
+            RequestedOptionalPackageIds = state.RequestedOptionalIds.ToList(),
         };
 
         PollResponse resp = await api.PollAsync(pollRequest, ct);
+        AgentStateStore.Save(state);
+        OptionalRequests.Remove(requestFiles); // from now on remembered in the state
 
         state.Status = resp.Status;
         state.PollIntervalSeconds = resp.PollIntervalSeconds;
@@ -317,6 +362,7 @@ public sealed class PollingWorker : BackgroundService
             });
         }
         state.OptionalPackages = optional;
+        state.RequestedOptionalIds.RemoveAll(id => optional.All(o => o.PackageId != id)); // no longer offered
 
         if (resp.Status != ClientApprovalStatus.Approved)
         {
@@ -328,21 +374,44 @@ public sealed class PollingWorker : BackgroundService
         if (resp.Tasks.Count > 0)
         {
             AgentLog.Info($"{resp.Tasks.Count} Aufgabe(n) erhalten.");
+            state.RunningTasks = resp.Tasks.Select(t => new AgentRunningTask
+            {
+                PackageId = t.PackageId,
+                Name = t.PackageName,
+                Version = t.Version,
+                Uninstall = t.Operation == DeploymentOperation.Uninstall,
+            }).ToList();
+            AgentStateStore.Save(state); // the GUI shows what is running
+
             var runner = new InstallRunner(api);
             IReadOnlyList<InstallResultDto> results = await RunTasksAsync(runner, resp.Tasks, ct);
 
+            // Persist everything locally before talking to the server again.
+            ResultOutbox.Add(results);
             var names = resp.Tasks.ToDictionary(t => t.PackageId, t => t.PackageName);
+            bool newlyInstalled = results.Any(r => r.Status == InstallResultStatus.Success
+                && !state.Packages.Any(p => p.PackageId == r.PackageId
+                    && p.Status == InstallResultStatus.Success && p.Version == r.Version));
             foreach (InstallResultDto r in results)
+            {
                 UpsertPackageState(state, r, names.GetValueOrDefault(r.PackageId, $"#{r.PackageId}"));
+                if (r.Status != InstallResultStatus.Deferred) state.RequestedOptionalIds.Remove(r.PackageId);
+            }
+            state.RunningTasks.Clear();
+            AgentStateStore.Save(state);
 
             try
             {
-                await api.ReportAsync(new InstallReportRequest { Results = results.ToList() }, ct);
+                await ResultOutbox.FlushAsync(api.ReportAsync, ct);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                AgentLog.Warn("Report an Server fehlgeschlagen: " + ex.Message);
+                AgentLog.Warn("Report an Server fehlgeschlagen, wird nachgereicht: " + ex.Message);
+                return RetryAfterFailureSeconds;
             }
+
+            // A requested package may have been waiting for a dependency that is there now.
+            if (newlyInstalled && state.RequestedOptionalIds.Count > 0) return ManualMinIntervalSeconds;
         }
 
         // Agent self-update: if the server offers a newer build, update ourselves.
@@ -391,6 +460,14 @@ public sealed class PollingWorker : BackgroundService
         }
 
         return await Task.WhenAll(tasks.Select(RunOne));
+    }
+
+    private static bool IsCurrentInstalled(AgentState state, int packageId)
+    {
+        string? offered = state.OptionalPackages.FirstOrDefault(o => o.PackageId == packageId)?.Version;
+        return offered is not null && state.Packages.Any(p => p.PackageId == packageId
+            && p.Status == InstallResultStatus.Success
+            && string.Equals(p.Version, offered, StringComparison.OrdinalIgnoreCase));
     }
 
     private static void UpsertPackageState(AgentState state, InstallResultDto r, string name)

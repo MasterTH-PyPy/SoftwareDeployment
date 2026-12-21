@@ -151,7 +151,7 @@ public static class AdminPasswordDb
     /// A relative data directory is taken relative to the server directory (which is
     /// the server's content root).
     /// </summary>
-    private static string? ResolveDbPath(string serverDir)
+    internal static string? ResolveDbPath(string serverDir)
     {
         string dataDir = "data";
         string dbFile = "deployment.db";

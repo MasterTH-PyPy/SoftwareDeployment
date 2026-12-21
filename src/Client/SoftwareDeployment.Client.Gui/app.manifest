@@ -2,12 +2,13 @@
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="1.0.0.0" name="SoftwareDeployment.Agent.Gui" />
 
-  <!-- Registration writes the config under %ProgramData%, which is ACL-protected,
-       so the GUI requires elevation. -->
+  <!-- Runs with the user's own rights: the self-service tab and the notices are for
+       everyone. Registration, log and debug run need an administrator; the GUI offers
+       to restart itself elevated for those. -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v2">
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

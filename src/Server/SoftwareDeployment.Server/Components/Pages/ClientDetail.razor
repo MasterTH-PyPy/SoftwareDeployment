@@ -31,6 +31,26 @@ else
             <div class="field"><label>Agent-Version</label><div class="mono">@_client.AgentVersion</div></div>
             <div class="field"><label>Zuletzt gesehen</label><div class="mono">@Fmt.Local(_client.LastSeenUtc, "dd.MM.yy HH:mm:ss")</div></div>
         </div>
+        @if (_isSuper)
+        {
+            <div class="field-row">
+                <div class="field">
+                    <label>Debug-Lauf</label>
+                    @if (_client.DebugAllowedUntilUtc > DateTime.UtcNow)
+                    {
+                        <div>
+                            Freigeschaltet bis @Fmt.Local(_client.DebugAllowedUntilUtc.Value, "dd.MM.yy HH:mm")
+                            <button class="btn btn-sm" @onclick="() => SetDebug(null)">Sperren</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm" @onclick="() => SetDebug(TimeSpan.FromHours(8))">Debug-Lauf freischalten (8 Stunden)</button>
+                    }
+                    <span class="muted" style="font-size:.8rem;">Erlaubt diesem PC, zum Testen jedes Paket zu laden, auch nicht zugewiesene.</span>
+                </div>
+            </div>
+        }
         @if (Certs.Enabled || _client.CertificateThumbprint is not null)
         {
             <div class="field-row">
@@ -278,6 +298,7 @@ else
 
     private bool _isSuper;
     private int? _uid;
+    private string _actor = "admin";
     private bool _canForce;
     private bool _denied;
 
@@ -298,6 +319,7 @@ else
             var user = (await AuthState).User;
             _isSuper = user.IsSuperAdmin();
             _uid = user.UserId();
+            _actor = user.DisplayName();
         }
         await LoadAsync();
     }
@@ -379,6 +401,19 @@ else
             .Select(v => new PackageRow(v.PackageId, v.Package.Name, v.Version))
             .ToListAsync();
         _forcable = forcable.OrderBy(p => p.Name).ToList();
+    }
+
+    private async Task SetDebug(TimeSpan? duration)
+    {
+        if (!_isSuper) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var c = await db.Clients.FindAsync(Id);
+        if (c is null) return;
+        c.DebugAllowedUntilUtc = duration is null ? null : DateTime.UtcNow + duration;
+        await db.SaveChangesAsync();
+        await Audit.LogAsync(duration is null ? "Debug-Lauf gesperrt" : "Debug-Lauf freigeschaltet",
+            $"{c.Domain}\\{c.MachineName}", duration is null ? null : $"{duration.Value.TotalHours:0} Stunden", _actor);
+        await LoadAsync();
     }
 
     private async Task UnbindCertificate()

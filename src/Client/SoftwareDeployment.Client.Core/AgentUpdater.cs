@@ -5,13 +5,17 @@ using SoftwareDeployment.Shared.Contracts;
 namespace SoftwareDeployment.Client.Core;
 
 /// <summary>
-/// Self-update: downloads a newer agent build, then launches a detached updater
-/// script that stops the service, replaces the files and starts the service
-/// again — so ~2000 clients update themselves without being touched.
+/// Self-update: downloads and verifies a newer agent build, then lets that build
+/// replace the installed files (with rollback) and restart the service — so ~2000
+/// clients update themselves without being touched.
 /// </summary>
 public static class AgentUpdater
 {
+    public const string ApplyCommand = "apply-update";
+    public const string AgentExeName = "SoftwareDeployment.Agent.exe";
+
     private static readonly TimeSpan RetryCooldown = TimeSpan.FromHours(1);
+    private static readonly TimeSpan FailedCooldown = TimeSpan.FromHours(24);
 
     /// <summary>True if the offered version is a valid, strictly newer version.</summary>
     public static bool IsNewer(string offeredVersion)
@@ -31,7 +35,7 @@ public static class AgentUpdater
         if (!IsNewer(update.Version)) return false;
         if (RecentlyAttempted(update.Version)) return false;
 
-        string updateRoot = Path.Combine(AgentPaths.BaseDir, "update");
+        string updateRoot = AgentPaths.UpdateDir;
         string stageDir = Path.Combine(updateRoot, update.Version);
         string filesDir = Path.Combine(stageDir, "files");
         string zipPath = Path.Combine(stageDir, "agent.zip");
@@ -46,23 +50,24 @@ public static class AgentUpdater
 
             await api.DownloadAgentUpdateAsync(zipPath, ct);
 
-            if (!string.IsNullOrEmpty(update.Sha256))
+            string actual = await Sha256HexAsync(zipPath, ct);
+            if (!actual.Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
             {
-                string actual = await Sha256HexAsync(zipPath, ct);
-                if (!actual.Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
-                {
-                    AgentLog.Error($"Agent-Update {update.Version}: SHA-256 stimmt nicht – abgebrochen.");
-                    return false;
-                }
+                AgentLog.Error($"Agent-Update {update.Version}: SHA-256 stimmt nicht – abgebrochen.");
+                return false;
             }
 
             System.IO.Compression.ZipFile.ExtractToDirectory(zipPath, filesDir, overwriteFiles: true);
 
-            string installDir = AppContext.BaseDirectory.TrimEnd('\\');
-            string script = WriteUpdaterScript(stageDir, filesDir, installDir);
+            string newExe = Path.Combine(filesDir, AgentExeName);
+            if (!File.Exists(newExe))
+            {
+                AgentLog.Error($"Agent-Update {update.Version}: {AgentExeName} fehlt im ZIP (Dateien müssen direkt im ZIP liegen) – abgebrochen.");
+                return false;
+            }
 
             AgentLog.Info($"Agent-Update {update.Version}: Updater wird gestartet (Dienst wird neu gestartet).");
-            LaunchDetached(script, stageDir);
+            LaunchApply(newExe, AppContext.BaseDirectory.TrimEnd('\\'), update.Version);
             return true;
         }
         catch (Exception ex)
@@ -72,46 +77,30 @@ public static class AgentUpdater
         }
     }
 
-    private static string WriteUpdaterScript(string stageDir, string filesDir, string installDir)
+    /// <summary>
+    /// Starts the staged new agent in "apply-update" mode, detached, so it outlives this
+    /// service being stopped. See <see cref="UpdateApplier"/>.
+    /// </summary>
+    private static void LaunchApply(string newAgentExe, string installDir, string version)
     {
-        string scriptPath = Path.Combine(stageDir, "apply.cmd");
-        string svc = DeploymentConstants.ClientServiceName;
-
-        // Stop service, wait until stopped, copy files, start service again. The GUI
-        // runs from a per-version shadow copy (see ShadowLauncher), so it never locks
-        // the installed binaries and an open GUI no longer blocks the update.
-        string content =
-            "@echo off\r\n" +
-            "setlocal\r\n" +
-            $"net stop {svc} >nul 2>&1\r\n" +
-            ":waitstop\r\n" +
-            $"sc query {svc} | find \"STOPPED\" >nul\r\n" +
-            "if errorlevel 1 (\r\n" +
-            "  timeout /t 2 /nobreak >nul\r\n" +
-            "  goto waitstop\r\n" +
-            ")\r\n" +
-            $"xcopy \"{filesDir}\\*\" \"{installDir}\\\" /e /y /i /c /r /h >nul 2>&1\r\n" +
-            $"net start {svc} >nul 2>&1\r\n" +
-            "endlocal\r\n";
-
-        File.WriteAllText(scriptPath, content);
-        return scriptPath;
-    }
-
-    private static void LaunchDetached(string scriptPath, string workingDir)
-    {
-        var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c \"{scriptPath}\"")
+        var psi = new System.Diagnostics.ProcessStartInfo(newAgentExe)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
-            WorkingDirectory = workingDir,
+            WorkingDirectory = Path.GetDirectoryName(newAgentExe)!,
         };
+        foreach (string a in new[] { ApplyCommand, "--target", installDir, "--version", version })
+            psi.ArgumentList.Add(a);
         System.Diagnostics.Process.Start(psi);
     }
 
+    /// <summary>Called by the updater when it had to restore the previous version, so the
+    /// same broken build is not tried again every hour.</summary>
+    public static void MarkFailed(string version) => MarkAttempt(version, failed: true);
+
     // ---- attempt cooldown (avoid update loops on failure) ----------------
 
-    private static string AttemptFile => Path.Combine(AgentPaths.BaseDir, "update", "last-attempt.txt");
+    private static string AttemptFile => Path.Combine(AgentPaths.UpdateDir, "last-attempt.txt");
 
     private static bool RecentlyAttempted(string version)
     {
@@ -119,22 +108,22 @@ public static class AgentUpdater
         {
             if (!File.Exists(AttemptFile)) return false;
             string[] parts = File.ReadAllText(AttemptFile).Split('|');
-            if (parts.Length == 2 && parts[0] == version
+            if (parts.Length >= 2 && parts[0] == version
                 && DateTimeOffset.TryParse(parts[1], out DateTimeOffset when))
             {
-                return DateTimeOffset.UtcNow - when < RetryCooldown;
+                return DateTimeOffset.UtcNow - when < (parts.Length > 2 ? FailedCooldown : RetryCooldown);
             }
         }
         catch { /* ignore */ }
         return false;
     }
 
-    private static void MarkAttempt(string version)
+    private static void MarkAttempt(string version, bool failed = false)
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(AttemptFile)!);
-            File.WriteAllText(AttemptFile, $"{version}|{DateTimeOffset.UtcNow:O}");
+            File.WriteAllText(AttemptFile, $"{version}|{DateTimeOffset.UtcNow:O}{(failed ? "|failed" : "")}");
         }
         catch { /* ignore */ }
     }

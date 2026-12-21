@@ -26,3 +26,6 @@ jobs:
 
       - name: Build (Release)
         run: dotnet build SoftwareDeployment.sln -c Release --no-restore
+
+      - name: Test
+        run: dotnet test SoftwareDeployment.sln -c Release --no-build --logger "console;verbosity=normal"

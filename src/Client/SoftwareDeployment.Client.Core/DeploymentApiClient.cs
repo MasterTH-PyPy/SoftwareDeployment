@@ -155,6 +155,9 @@ public sealed class DeploymentApiClient : IDisposable
     public async Task<DebugCatalogResponse> GetDebugCatalogAsync(CancellationToken ct = default)
     {
         using HttpResponseMessage resp = await _http.GetAsync(ApiRoutes.DebugCatalog, ct);
+        if (resp.StatusCode == HttpStatusCode.Forbidden)
+            throw new InvalidOperationException(
+                "Debug-Lauf ist für diesen PC nicht freigeschaltet. Im Web-Interface unter Clients → dieser PC → „Debug-Lauf freischalten“.");
         resp.EnsureSuccessStatusCode();
         return await resp.Content.ReadFromJsonAsync<DebugCatalogResponse>(ct) ?? new DebugCatalogResponse();
     }

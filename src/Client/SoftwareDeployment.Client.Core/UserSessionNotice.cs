@@ -71,7 +71,7 @@ public static class UserSessionNotice
             if (!File.Exists(guiExe)) return false;
 
             string cmdLine =
-                $"\"{guiExe}\" --notice --title \"{Sanitize(title)}\" --text \"{Sanitize(message)}\"";
+                $"\"{guiExe}\" --notice --title {Encode(title)} --text {Encode(message)}";
 
             var si = new STARTUPINFO();
             si.cb = Marshal.SizeOf<STARTUPINFO>();
@@ -116,8 +116,8 @@ public static class UserSessionNotice
         p?.WaitForExit(waitForUser ? WaitCapMs : 5000);
     }
 
-    private static string Sanitize(string s) =>
-        s.Replace('"', '\'').Replace("\r", " ").Replace("\n", " ");
+    /// <summary>Base64, so quotes, backslashes and line breaks survive the command line.</summary>
+    private static string Encode(string s) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(s));
 
     // ---------------------------------------------------------------- P/Invoke
     private const uint MAXIMUM_ALLOWED = 0x02000000;

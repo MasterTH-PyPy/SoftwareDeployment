@@ -13,6 +13,14 @@ public partial class MainForm : Form
     private string _liveStatus = "";
     private List<DeploymentTaskDto> _pendingTasks = new();
 
+    // The GUI normally runs with the user's own rights. Everything that needs the
+    // credentials or the protected log is only offered when started as administrator.
+    private readonly bool _elevated = IsElevated();
+
+    /// <summary>Clicks the service has not picked up yet (package id, time).</summary>
+    private readonly Dictionary<int, DateTime> _clicked = new();
+    private bool _debugRunning;
+
     public MainForm()
     {
         InitializeComponent();
@@ -20,6 +28,22 @@ public partial class MainForm : Form
         AgentConfig cfg = AgentConfigStore.Load();
         txtServer.Text = cfg.ServerBaseUrl;
         txtFingerprint.Text = cfg.PinnedServerCertSha256 ?? "";
+
+        if (!_elevated)
+        {
+            tabs.TabPages.Remove(tabDebug);
+            tabs.TabPages.Remove(tabLog);
+            tabs.TabPages.Remove(tabConfig);
+            var btnElevate = new Button
+            {
+                Text = "Als Administrator öffnen",
+                Location = new Point(360, 7),
+                Size = new Size(190, 30),
+                UseVisualStyleBackColor = true,
+            };
+            btnElevate.Click += (_, _) => RestartElevated();
+            panelStatusBar.Controls.Add(btnElevate);
+        }
 
         AttachCopyMenu(lvDebugSteps);
         AttachCopyMenu(lvPackages);
@@ -29,7 +53,13 @@ public partial class MainForm : Form
         Text = ResolveProductName();
 
         _timer = new System.Windows.Forms.Timer { Interval = 3000 };
-        _timer.Tick += (_, _) => { RefreshStatus(); RefreshPackages(); RefreshOptional(); };
+        _timer.Tick += (_, _) =>
+        {
+            if (RestartIfUpdated()) return;
+            RefreshStatus();
+            RefreshPackages();
+            RefreshOptional();
+        };
 
         Load += async (_, _) =>
         {
@@ -43,6 +73,45 @@ public partial class MainForm : Form
         FormClosed += (_, _) => { _timer.Stop(); _timer.Dispose(); };
     }
 
+    // ---- start / restart -------------------------------------------------
+    private void RestartElevated()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+            });
+            Close();
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // UAC prompt declined
+        }
+    }
+
+    /// <summary>After an agent update the installed files are newer than this running
+    /// window; reopen it so GUI and service match.</summary>
+    private bool RestartIfUpdated()
+    {
+        if (_debugRunning) return false;
+        try
+        {
+            string dll = typeof(MainForm).Assembly.Location;
+            if (!File.Exists(dll)) return false; // being replaced right now
+            Version? installed = System.Reflection.AssemblyName.GetAssemblyName(dll).Version;
+            if (installed is null || installed <= typeof(MainForm).Assembly.GetName().Version) return false;
+        }
+        catch
+        {
+            return false;
+        }
+        _timer.Stop();
+        Application.Restart();
+        return true;
+    }
+
     // ---- status ----------------------------------------------------------
     private async void BtnStatusRefresh_Click(object? sender, EventArgs e)
     {
@@ -52,12 +121,20 @@ public partial class MainForm : Form
     }
 
     /// <summary>Signal the agent service to poll (and install) immediately, instead of
-    /// waiting for the next interval. The underlying event is admin-only, so this needs
-    /// an elevated GUI.</summary>
+    /// waiting for the next interval. The event is admin-only; without elevation the
+    /// request goes through the drop folder, which has the same effect.</summary>
     private async void BtnRunNow_Click(object? sender, EventArgs e)
     {
         try
         {
+            if (!_elevated)
+            {
+                OptionalRequests.Wake();
+                _liveStatus = $"Abgleich angestoßen ({DateTime.Now:HH:mm:ss}) – der Dienst meldet sich gleich beim Server.";
+                RefreshStatus();
+                return;
+            }
+
             // OpenExisting(name) opens with the default rights (Modify | Synchronize),
             // which is enough to Set() the event and avoids the AccessControl overload.
             using var ev = EventWaitHandle.OpenExisting(DeploymentConstants.RunNowEventName);
@@ -88,6 +165,7 @@ public partial class MainForm : Form
     /// not polled yet).</summary>
     private async Task CheckServerAsync()
     {
+        if (!_elevated) return; // no access to the credentials; the service's state is shown
         AgentConfig cfg = AgentConfigStore.Load();
         if (!cfg.IsRegistered)
         {
@@ -133,13 +211,16 @@ public partial class MainForm : Form
 
     private void RefreshStatus()
     {
-        AgentConfig cfg = AgentConfigStore.Load();
         AgentState st = AgentStateStore.Load();
+        AgentConfig? cfg = _elevated ? AgentConfigStore.Load() : null;
+        bool registered = cfg?.IsRegistered ?? st.IsRegistered;
+        string server = cfg?.ServerBaseUrl ?? st.ServerBaseUrl;
+        Guid? clientId = cfg is null ? st.ClientId : cfg.ClientId;
 
         var sb = new StringBuilder();
-        sb.AppendLine($"Registrierung:     {(cfg.IsRegistered ? "ja" : "nein")}");
-        sb.AppendLine($"Server:            {(string.IsNullOrEmpty(cfg.ServerBaseUrl) ? "—" : cfg.ServerBaseUrl)}");
-        sb.AppendLine($"Client-ID:         {(cfg.ClientId?.ToString() ?? "—")}");
+        sb.AppendLine($"Registrierung:     {(registered ? "ja" : "nein")}");
+        sb.AppendLine($"Server:            {(string.IsNullOrEmpty(server) ? "—" : server)}");
+        sb.AppendLine($"Client-ID:         {(clientId?.ToString() ?? "—")}");
         sb.AppendLine($"Rechner:           {ClientInfo.MachineName} ({ClientInfo.Domain})");
         sb.AppendLine($"Agent-Version:     {ClientInfo.AgentVersion}");
         sb.AppendLine();
@@ -185,6 +266,18 @@ public partial class MainForm : Form
                 lvPackages.Items.Add(item);
             }
 
+            // Woran der Dienst gerade arbeitet.
+            foreach (AgentRunningTask t in st.RunningTasks)
+            {
+                var item = new ListViewItem(t.Name);
+                item.SubItems.Add(t.Version);
+                item.SubItems.Add(t.Uninstall ? "Wird deinstalliert …" : "Wird installiert …");
+                item.SubItems.Add("—");
+                item.SubItems.Add("");
+                item.ForeColor = Color.FromArgb(180, 83, 9); // amber
+                lvPackages.Items.Add(item);
+            }
+
             // Pakete, die laut letztem Server-Abgleich zugewiesen/offen sind, aber noch
             // nicht (in dieser Version) installiert wurden – so sieht man "kommt gleich"
             // statt einer leeren Liste.
@@ -194,7 +287,7 @@ public partial class MainForm : Form
                     p.PackageId == t.PackageId
                     && p.Status == InstallResultStatus.Success
                     && string.Equals(p.Version, t.Version, StringComparison.OrdinalIgnoreCase));
-                if (alreadyInstalled) continue;
+                if (alreadyInstalled || st.RunningTasks.Any(x => x.PackageId == t.PackageId)) continue;
 
                 bool uninstall = t.Operation == DeploymentOperation.Uninstall;
                 var item = new ListViewItem(t.PackageName);
@@ -221,15 +314,14 @@ public partial class MainForm : Form
         // 3s timer doesn't thrash (and leak icon images) on every tick.
         string signature = string.Join("|", st.OptionalPackages
             .OrderBy(o => o.PackageId)
-            .Select(o => $"{o.PackageId}:{o.Version}:{o.IconPath}:" +
-                         (st.Packages.Any(p => p.PackageId == o.PackageId && p.Status == InstallResultStatus.Success && p.Version == o.Version) ? "1" : "0")));
+            .Select(o => $"{o.PackageId}:{o.Version}:{o.IconPath}:{TileState(st, o)}"));
         if (signature == _optionalSignature) return;
         _optionalSignature = signature;
 
         flpOptional.SuspendLayout();
         try
         {
-            foreach (Control old in flpOptional.Controls)
+            foreach (Control old in flpOptional.Controls.Cast<Control>().ToList()) // Dispose changes the collection
             {
                 foreach (Control child in old.Controls)
                     if (child is PictureBox pb && pb.Image is not null) pb.Image.Dispose();
@@ -240,9 +332,7 @@ public partial class MainForm : Form
             foreach (AgentOptionalPackage o in st.OptionalPackages.OrderBy(o => o.Name))
             {
                 AgentPackageState? installed = st.Packages.FirstOrDefault(p => p.PackageId == o.PackageId);
-                bool isInstalled = installed is { Status: InstallResultStatus.Success }
-                                   && string.Equals(installed.Version, o.Version, StringComparison.OrdinalIgnoreCase);
-                flpOptional.Controls.Add(BuildOptionalTile(o, isInstalled, installed?.Version));
+                flpOptional.Controls.Add(BuildOptionalTile(o, TileState(st, o), installed?.Version));
             }
 
             if (flpOptional.Controls.Count == 0)
@@ -260,8 +350,33 @@ public partial class MainForm : Form
         }
     }
 
-    private Control BuildOptionalTile(AgentOptionalPackage o, bool isInstalled, string? installedVersion)
+    private enum OptionalState { Available, InProgress, Installed, Failed }
+
+    private OptionalState TileState(AgentState st, AgentOptionalPackage o)
     {
+        AgentPackageState? pkg = st.Packages.FirstOrDefault(p => p.PackageId == o.PackageId);
+        if (pkg is { Status: InstallResultStatus.Success }
+            && string.Equals(pkg.Version, o.Version, StringComparison.OrdinalIgnoreCase))
+        {
+            _clicked.Remove(o.PackageId);
+            return OptionalState.Installed;
+        }
+
+        bool active = st.RequestedOptionalIds.Contains(o.PackageId) || st.RunningTasks.Any(t => t.PackageId == o.PackageId);
+        if (_clicked.TryGetValue(o.PackageId, out DateTime clicked))
+        {
+            // Until the service has seen the click (or a result newer than it arrived).
+            if (pkg is not null && pkg.UpdatedUtc > clicked) _clicked.Remove(o.PackageId);
+            else if (DateTime.UtcNow - clicked < TimeSpan.FromMinutes(2)) active = true;
+        }
+        if (active) return OptionalState.InProgress;
+        return pkg is { Status: InstallResultStatus.Failed } ? OptionalState.Failed : OptionalState.Available;
+    }
+
+    private Control BuildOptionalTile(AgentOptionalPackage o, OptionalState state, string? installedVersion)
+    {
+        bool isInstalled = state == OptionalState.Installed;
+        bool canInstall = state is OptionalState.Available or OptionalState.Failed;
         var tile = new Panel
         {
             Width = 150,
@@ -306,16 +421,24 @@ public partial class MainForm : Form
         };
         var status = new Label
         {
-            Text = isInstalled ? $"Installiert ({installedVersion})" : $"v{o.Version}",
+            Text = isInstalled ? $"Installiert ({installedVersion})"
+                 : state == OptionalState.Failed ? "Fehlgeschlagen" : $"v{o.Version}",
             TextAlign = ContentAlignment.MiddleCenter,
-            ForeColor = isInstalled ? Color.FromArgb(22, 128, 60) : Color.Gray,
+            ForeColor = isInstalled ? Color.FromArgb(22, 128, 60)
+                      : state == OptionalState.Failed ? Color.FromArgb(185, 28, 28) : Color.Gray,
             Location = new Point(6, 118),
             Size = new Size(tile.Width - 12, 18),
         };
         var btn = new Button
         {
-            Text = isInstalled ? "Installiert" : "Installieren",
-            Enabled = !isInstalled,
+            Text = state switch
+            {
+                OptionalState.Installed => "Installiert",
+                OptionalState.InProgress => "Wird installiert …",
+                OptionalState.Failed => "Erneut versuchen",
+                _ => "Installieren",
+            },
+            Enabled = canInstall,
             Location = new Point(12, 140),
             Size = new Size(tile.Width - 24, 26),
         };
@@ -324,7 +447,7 @@ public partial class MainForm : Form
         string pkgName = o.Name;
         void Install(object? s, EventArgs e) => InstallOptional(packageId, pkgName);
         btn.Click += Install;
-        if (!isInstalled)
+        if (canInstall)
         {
             pic.Cursor = Cursors.Hand;
             pic.Click += Install;
@@ -344,6 +467,8 @@ public partial class MainForm : Form
         try
         {
             OptionalRequests.Write(packageId);
+            _clicked[packageId] = DateTime.UtcNow;
+            BeginInvoke(RefreshOptional); // not from inside the clicked tile's own event
             lblOptionalInfo.ForeColor = Color.FromArgb(22, 128, 60);
             lblOptionalInfo.Text = $"'{name}' wird installiert …";
         }
@@ -396,6 +521,16 @@ public partial class MainForm : Form
         if (string.IsNullOrEmpty(key))
         {
             SetRegResult("Bitte den Installations-Key eingeben.", true);
+            return;
+        }
+
+        try
+        {
+            FolderSecurity.Secure();
+        }
+        catch (Exception ex)
+        {
+            SetRegResult("Agent-Ordner konnte nicht abgesichert werden: " + ex.Message, true);
             return;
         }
 
@@ -538,6 +673,7 @@ public partial class MainForm : Form
             return;
         }
 
+        _debugRunning = true;
         btnDebugRun.Enabled = false;
         btnDebugRefresh.Enabled = false;
         lvDebugSteps.Items.Clear();
@@ -579,6 +715,7 @@ public partial class MainForm : Form
         }
         finally
         {
+            _debugRunning = false;
             btnDebugRun.Enabled = true;
             btnDebugRefresh.Enabled = true;
         }

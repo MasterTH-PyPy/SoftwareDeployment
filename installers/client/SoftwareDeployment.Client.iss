@@ -7,7 +7,7 @@
 #ifndef AppName
   #define AppName "Software Deployment Agent"
 #endif
-#define AppVersion "0.4.0"
+#define AppVersion "0.4.1"
 #ifndef Publisher
   #define Publisher "Software Deployment"
 #endif
@@ -72,13 +72,14 @@ Filename: "{sys}\sc.exe"; Parameters: "start {#ServiceName}"; Flags: runhidden; 
 Filename: "{app}\{#GuiExe}"; Description: "Agent-GUI jetzt oeffnen"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
-; Close an open GUI first: it runs from its shadow copy under ProgramData\...\AgentGui,
-; which is removed below and would otherwise stay locked.
+; Close an open GUI first; it would keep the installed files locked.
 Filename: "{sys}\taskkill.exe"; Parameters: "/im {#GuiExe} /f /t"; Flags: runhidden; RunOnceId: "KillGui"
 Filename: "{sys}\sc.exe"; Parameters: "stop {#ServiceName}"; Flags: runhidden; RunOnceId: "StopSvc"
 Filename: "{sys}\sc.exe"; Parameters: "delete {#ServiceName}"; Flags: runhidden; RunOnceId: "DelSvc"
 
 [UninstallDelete]
+; Leftovers of agent self-updates.
+Type: filesandordirs; Name: "{app}\.backup-*"
 Type: filesandordirs; Name: "{commonappdata}\SoftwareDeployment\Agent"
 Type: filesandordirs; Name: "{commonappdata}\SoftwareDeployment\AgentGui"
 Type: dirifempty; Name: "{commonappdata}\SoftwareDeployment"
