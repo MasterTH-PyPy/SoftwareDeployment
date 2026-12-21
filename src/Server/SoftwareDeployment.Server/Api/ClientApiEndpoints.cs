@@ -607,7 +607,7 @@ public static class ClientApiEndpoints
         DeploymentTaskDto? task = await deployment.BuildDebugTaskAsync(packageId, version, ct);
         if (task is null) return Results.NotFound();
 
-        await audit.LogAsync("Debug-Lauf angefordert", $"{client.Domain}\\{client.MachineName}",
+        await audit.LogAsync("Debug-Lauf angefordert", $"{client!.Domain}\\{client.MachineName}",
             $"{task.PackageName} {task.Version}", "System");
 
         return Results.Ok(task);

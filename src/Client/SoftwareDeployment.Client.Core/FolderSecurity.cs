@@ -26,7 +26,8 @@ public static class FolderSecurity
         FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.WriteAttributes
         | FileSystemRights.WriteExtendedAttributes | FileSystemRights.Delete
         | FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions
-        | FileSystemRights.TakeOwnership;
+        | FileSystemRights.TakeOwnership
+        | (FileSystemRights)0x50000000; // GENERIC_WRITE, GENERIC_ALL
 
     /// <summary>
     /// Creates the folders, sets owner and rights, removes anything planted by a standard
@@ -125,15 +126,21 @@ public static class FolderSecurity
             if (!ownerOk && !r.IsInherited) continue;
             if (!GrantsUserWriteHere(r))
             {
-                fresh.AddAccessRule(new(r.IdentityReference, r.FileSystemRights, r.InheritanceFlags, r.PropagationFlags, r.AccessControlType));
+                Copy(r, r.PropagationFlags);
                 continue;
             }
             if (r.InheritanceFlags != InheritanceFlags.None)
-                fresh.AddAccessRule(new(r.IdentityReference, r.FileSystemRights, r.InheritanceFlags,
-                    r.PropagationFlags | PropagationFlags.InheritOnly, r.AccessControlType));
+                Copy(r, r.PropagationFlags | PropagationFlags.InheritOnly);
             fresh.AddAccessRule(new(r.IdentityReference, FileSystemRights.ReadAndExecute, AccessControlType.Allow));
         }
         info.SetAccessControl(fresh);
+
+        // Through the factory: %ProgramData% uses generic rights (CREATOR OWNER), which the
+        // FileSystemAccessRule constructor rejects.
+        void Copy(FileSystemAccessRule r, PropagationFlags propagation)
+            => fresh.AddAccessRule((FileSystemAccessRule)fresh.AccessRuleFactory(
+                r.IdentityReference, (int)r.FileSystemRights, isInherited: false,
+                r.InheritanceFlags, propagation, r.AccessControlType));
     }
 
     /// <summary>True for broad groups or a planted owner; dedicated accounts (e.g. a server
